@@ -69,6 +69,10 @@ export interface FollowUp {
   notes: string;
   /** Virtual meeting URL (Zoom, Google Meet, Teams, etc.). */
   meetingLink?: string;
+  /** Online vs In Person — set when planning the meeting. */
+  placeOfMeeting?: 'Online' | 'In Person';
+  /** Planned meeting category (Portal Training, Follow-up, Demo, etc.). */
+  meetingType?: string;
   assignedTo?: string;
   createdBy?: string;
   createdAt?: string;

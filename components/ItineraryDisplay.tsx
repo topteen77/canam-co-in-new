@@ -6,6 +6,7 @@ import { getUserDisplayName } from '../utils/dataCleaning';
 import { canFixBlankMeetingMeta, emailsMatch, resolveAccountManagerEmail } from '../utils/leadPermissions';
 import { isActiveMeetingRecord, meetingBelongsToUser, userHasActiveMeeting } from '../utils/meetingActive';
 import { readScheduledFollowUpId, stripScheduledFollowUpId, type ScheduledMeetingStart } from '../utils/scheduledMeeting';
+import { MEETING_PLACE_OPTIONS, MEETING_TYPE_OPTIONS } from '../utils/meetingPlanOptions';
 import { canStartScheduledMeeting } from '../shared/meetingCheckInIdentity.js';
 
 type MeetingItem = FollowUp & {
@@ -379,6 +380,8 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
   const [dateToFilter, setDateToFilter] = useState('');
   const [editingMeeting, setEditingMeeting] = useState<MeetingItem | null>(null);
   const [editDate, setEditDate] = useState('');
+  const [editPlace, setEditPlace] = useState<'Online' | 'In Person' | ''>('');
+  const [editMeetingType, setEditMeetingType] = useState('');
   const [editLink, setEditLink] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editCreatedAt, setEditCreatedAt] = useState('');
@@ -527,6 +530,8 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
       leadName: meeting.agencyName,
       notes: meeting.notes,
       meetingLink: meeting.meetingLink,
+      placeOfMeeting: meeting.placeOfMeeting,
+      meetingType: meeting.meetingType,
       scheduledBy: meeting.creatorLabel,
       accountManagerName: accountManagerName && accountManagerName !== 'N/A'
         ? accountManagerName
@@ -544,6 +549,11 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
     });
     setEditingMeeting(meeting);
     setEditDate(toLocalDateTimeValue(meeting.date));
+    const place = meeting.placeOfMeeting === 'Online' || meeting.placeOfMeeting === 'In Person'
+      ? meeting.placeOfMeeting
+      : (meeting.meetingLink?.trim() ? 'Online' : '');
+    setEditPlace(place);
+    setEditMeetingType(meeting.meetingType || '');
     setEditLink(meeting.meetingLink || '');
     setEditNotes(meeting.notes || '');
     setEditCreatedAt(canFixMeta ? toLocalDateTimeValue(new Date().toISOString()) : '');
@@ -554,6 +564,8 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
   const cancelEditMeeting = () => {
     setEditingMeeting(null);
     setEditDate('');
+    setEditPlace('');
+    setEditMeetingType('');
     setEditLink('');
     setEditNotes('');
     setEditCreatedAt('');
@@ -564,6 +576,10 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
     if (!editingMeeting || editingMeeting.isCheckIn) return;
     if (!editDate.trim()) {
       alert('Choose a date and time to reschedule this meeting.');
+      return;
+    }
+    if (editPlace === 'Online' && !editLink.trim()) {
+      alert('Online meetings require a meeting URL.');
       return;
     }
     const lead = leads.find((row) => row.id === editingMeeting.leadId);
@@ -598,7 +614,9 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
           ...followUp,
           status: 'Planned' as const,
           date: nextDate,
-          meetingLink: editLink.trim() || undefined,
+          placeOfMeeting: editPlace || undefined,
+          meetingType: editMeetingType.trim() || undefined,
+          meetingLink: editPlace === 'Online' ? (editLink.trim() || undefined) : undefined,
           notes: editNotes.trim(),
           updatedAt: new Date().toISOString(),
           updatedBy: currentUser || undefined,
@@ -788,6 +806,20 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
             <p className="text-sm text-slate-500 mt-1 whitespace-pre-wrap">
               Notes: {meeting.notes || '—'}
             </p>
+            {(meeting.placeOfMeeting || meeting.meetingType) && (
+              <p className="mt-1 flex flex-wrap gap-1.5">
+                {meeting.meetingType ? (
+                  <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                    {meeting.meetingType}
+                  </span>
+                ) : null}
+                {meeting.placeOfMeeting ? (
+                  <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                    {meeting.placeOfMeeting}
+                  </span>
+                ) : null}
+              </p>
+            )}
             <p className="text-xs text-slate-500 mt-1">
               Meeting created:{' '}
               <span className="font-medium text-slate-700">
@@ -819,18 +851,27 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                 <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Scheduled by</p>
                 <p className="text-sm font-medium text-slate-800 truncate">{meeting.creatorLabel || '—'}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => meeting.meetingLink?.trim() && openMeetingLink(meeting.meetingLink)}
-                disabled={!meeting.meetingLink?.trim()}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 min-h-[44px] text-left disabled:opacity-70"
-                title={meeting.meetingLink || 'No meeting link'}
-              >
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Meeting link</p>
-                <p className="text-sm font-medium text-indigo-700 truncate">
-                  {meeting.meetingLink?.trim() ? meetingLinkLabel(meeting.meetingLink) : 'No link added'}
-                </p>
-              </button>
+              {meeting.placeOfMeeting === 'In Person' || (!meeting.meetingLink?.trim() && meeting.placeOfMeeting !== 'Online') ? (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 min-h-[44px]">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Place</p>
+                  <p className="text-sm font-medium text-slate-800 truncate">
+                    {meeting.placeOfMeeting || 'In Person'}
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => meeting.meetingLink?.trim() && openMeetingLink(meeting.meetingLink)}
+                  disabled={!meeting.meetingLink?.trim()}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 min-h-[44px] text-left disabled:opacity-70"
+                  title={meeting.meetingLink || 'No meeting link'}
+                >
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Meeting URL</p>
+                  <p className="text-sm font-medium text-indigo-700 truncate">
+                    {meeting.meetingLink?.trim() ? meetingLinkLabel(meeting.meetingLink) : 'No link added'}
+                  </p>
+                </button>
+              )}
               {(() => {
                 const ownership = meetingStartOwnership(meeting);
                 const activeHere = isActiveForThisLead(meeting);
@@ -923,18 +964,61 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                 required
               />
             </div>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">
-                Meeting link
-              </label>
-              <input
-                type="url"
-                value={editLink}
-                onChange={(e) => setEditLink(e.target.value)}
-                placeholder="https://zoom.us/j/… or meet.google.com/…"
-                className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">
+                  Meeting type
+                </label>
+                <select
+                  value={editMeetingType}
+                  onChange={(e) => setEditMeetingType(e.target.value)}
+                  className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
+                >
+                  <option value="">Select…</option>
+                  {MEETING_TYPE_OPTIONS.map((type) => (
+                    <option key={type} value={type}>{type}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">
+                  Place of meeting
+                </label>
+                <select
+                  value={editPlace}
+                  onChange={(e) => {
+                    const next = e.target.value as 'Online' | 'In Person' | '';
+                    setEditPlace(next);
+                    if (next === 'In Person') setEditLink('');
+                  }}
+                  className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
+                >
+                  <option value="">Select…</option>
+                  {MEETING_PLACE_OPTIONS.map((place) => (
+                    <option key={place} value={place}>{place}</option>
+                  ))}
+                </select>
+              </div>
             </div>
+            {editPlace === 'Online' ? (
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">
+                  Meeting URL *
+                </label>
+                <input
+                  type="url"
+                  value={editLink}
+                  onChange={(e) => setEditLink(e.target.value)}
+                  placeholder="https://zoom.us/j/… or meet.google.com/…"
+                  className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
+                  required
+                />
+              </div>
+            ) : editPlace === 'In Person' ? (
+              <p className="text-xs text-slate-600 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                In Person — meeting URL not used.
+              </p>
+            ) : null}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">
                 Notes
@@ -1040,10 +1124,10 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
       <div>
         <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-3 mb-3 sm:mb-4">
           <h3 className="text-lg sm:text-xl font-bold text-slate-800">
-            {selectedDate
-              ? `Agenda for ${selectedDate.toLocaleDateString()}`
-              : 'Upcoming Meetings'}
-          </h3>
+          {selectedDate
+            ? `Agenda for ${selectedDate.toLocaleDateString()}`
+            : 'Upcoming Meetings'}
+        </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 w-full xl:max-w-5xl">
             <label className="block">
               <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1">From date</span>
@@ -1113,8 +1197,8 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                       {isExpanded && (
                         <ul className="space-y-3 border-t border-indigo-100 bg-indigo-50 px-3 sm:px-4 py-3 border-l-4 border-l-indigo-400 ml-2 sm:ml-3">
                           {thread.others.map((meeting) => (
-                            <li
-                              key={meeting.id}
+              <li
+                key={meeting.id}
                               className="rounded-lg border border-indigo-200 bg-white p-3 shadow-sm ring-1 ring-indigo-100"
                             >
                               {renderMeetingBody(meeting, { isPrimary: false, isPrevious: true })}
@@ -1135,9 +1219,9 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                           ? 'View less'
                           : `View more (+${thread.others.length} meeting${thread.others.length === 1 ? '' : 's'})`}
                       </button>
-                    </div>
-                  )}
-                </li>
+                  </div>
+                )}
+              </li>
               );
             })}
           </ul>

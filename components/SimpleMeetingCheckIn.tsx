@@ -5,10 +5,12 @@ import type { Lead } from '../types';
 import { EnhancedPhotoUpload } from './EnhancedPhotoUpload';
 import { isActiveMeetingRecord, meetingBelongsToUser } from '../utils/meetingActive';
 import {
+  readPlaceOfMeeting,
   readScheduledFollowUpId,
-  withScheduledFollowUpId,
+  withMeetingPlanMarks,
   type ScheduledMeetingStart,
 } from '../utils/scheduledMeeting';
+import { MEETING_PLACE_OPTIONS, MEETING_TYPE_OPTIONS } from '../utils/meetingPlanOptions';
 import { evaluateCheckInIdentity } from '../shared/meetingCheckInIdentity.js';
 import { getUserDisplayName } from '../utils/dataCleaning';
 
@@ -49,6 +51,7 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
   const [selectedSalesPerson, setSelectedSalesPerson] = useState('');
   const [personMeetingName, setPersonMeetingName] = useState('');
   const [meetingType, setMeetingType] = useState('Portal Training meeting');
+  const [placeOfMeeting, setPlaceOfMeeting] = useState<string>('');
   const [selectedLead, setSelectedLead] = useState('');
   const [uploadedPhotoSize, setUploadedPhotoSize] = useState<string>('');
   const [meetingNotes, setMeetingNotes] = useState('');
@@ -144,7 +147,8 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
     setLeadSearchTerm('');
     setSelectedSalesPerson(scheduledMeeting.accountManagerName || '');
     setMeetingNotes(scheduledMeeting.notes || '');
-    setMeetingType('Follow-up Meeting');
+    setMeetingType(String(scheduledMeeting.meetingType || '').trim() || 'Follow-up Meeting');
+    setPlaceOfMeeting(String(scheduledMeeting.placeOfMeeting || '').trim());
   }, [isOpen, scheduledMeeting]);
 
   const checkActiveMeeting = async () => {
@@ -278,6 +282,10 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
       alert('Please select a client / lead before starting the meeting.');
       return;
     }
+    if (!scheduledMeeting && !String(placeOfMeeting || '').trim()) {
+      alert('Please select Place of meeting (Online / In Person).');
+      return;
+    }
 
     setIsSubmitting(true);
     setShowIdentityPrompt(false);
@@ -287,14 +295,19 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
       const now = new Date();
       const optimizedPhotos = checkInPhotos;
 
+      const plannedPlace = String(scheduledMeeting?.placeOfMeeting || placeOfMeeting || '').trim();
+      const plannedType = String(scheduledMeeting?.meetingType || meetingType || '').trim();
       const meetingData = {
         username: currentUser,
         salesPersonName: selectedSalesPerson,
         salesPersonEmail: personMeetingName || '',
-        meetingType: meetingType,
-        notes: scheduledMeeting?.followUpId
-          ? withScheduledFollowUpId(meetingNotes, scheduledMeeting.followUpId)
-          : meetingNotes,
+        meetingType: plannedType || meetingType,
+        placeOfMeeting: plannedPlace || undefined,
+        notes: withMeetingPlanMarks(meetingNotes, {
+          followUpId: scheduledMeeting?.followUpId,
+          placeOfMeeting: plannedPlace,
+          meetingType: plannedType || meetingType,
+        }),
         leadId: leadIdValue,
         leadName: leadNameValue,
         date: now.toISOString().split('T')[0],
@@ -532,6 +545,14 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
     }
   };
 
+  const activePlaceLabel = String(
+    scheduledMeeting?.placeOfMeeting
+    || placeOfMeeting
+    || (activeMeeting as { placeOfMeeting?: string } | null)?.placeOfMeeting
+    || readPlaceOfMeeting(activeMeeting?.notes)
+    || ''
+  ).trim();
+
   return (
     <Modal
       title={activeMeeting ? 'Meeting Check-out' : 'Meeting Check-in'}
@@ -551,6 +572,14 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
                 <dt className="lead-fact-label">Type</dt>
                 <dd className="min-w-0 text-[13px] font-semibold text-slate-900 break-words">{activeMeeting.meetingType || '—'}</dd>
               </div>
+              {activePlaceLabel ? (
+                <div className="flex items-baseline gap-2">
+                  <dt className="lead-fact-label">Place</dt>
+                  <dd className="min-w-0 text-[13px] font-semibold text-slate-900 break-words">
+                    {activePlaceLabel}
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex items-baseline gap-2">
                 <dt className="lead-fact-label">AM</dt>
                 <dd className="min-w-0 text-[13px] text-slate-800 break-words">{activeMeeting.salesPersonName || '—'}</dd>
@@ -784,22 +813,67 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
             />
           </div>
 
-          <div className="meeting-field">
-            <label htmlFor="meetingType">Meeting Type</label>
-            <select
-              id="meetingType"
-              value={meetingType}
-              onChange={(e) => setMeetingType(e.target.value)}
-            >
-              <option value="Portal Training meeting">Portal Training meeting</option>
-              <option value="Portal demo meeting">Portal demo meeting</option>
-              <option value="Fresh walking - 1st meeting">Fresh walking - 1st meeting</option>
-              <option value="Agent Review meeting">Agent Review meeting</option>
-              <option value="Follow-up Meeting">Follow-up Meeting</option>
-              <option value="Demo">Demo</option>
-              <option value="Product training & Ielts ,University">Product training & Ielts ,University</option>
-            </select>
-          </div>
+          {scheduledMeeting ? (
+            <div className="meeting-info-panel space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                From planned meeting
+              </p>
+              <div className="flex items-baseline gap-2">
+                <span className="lead-fact-label">Type</span>
+                <span className="text-[13px] font-semibold text-slate-900">
+                  {String(scheduledMeeting.meetingType || meetingType || '—').trim() || '—'}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="lead-fact-label">Place</span>
+                <span className="text-[13px] font-semibold text-slate-900">
+                  {String(scheduledMeeting.placeOfMeeting || placeOfMeeting || '—').trim() || '—'}
+                </span>
+              </div>
+              {scheduledMeeting.meetingLink?.trim() ? (
+                <div className="flex items-baseline gap-2">
+                  <span className="lead-fact-label">Link</span>
+                  <a
+                    href={scheduledMeeting.meetingLink.trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[13px] font-semibold text-indigo-700 truncate"
+                  >
+                    Open meeting link
+                  </a>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <div className="meeting-field">
+                <label htmlFor="meetingType">Meeting Type</label>
+                <select
+                  id="meetingType"
+                  value={meetingType}
+                  onChange={(e) => setMeetingType(e.target.value)}
+                >
+                  {MEETING_TYPE_OPTIONS.map((type) => (
+                    <option key={type} value={type}>{type}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="meeting-field">
+                <label htmlFor="placeOfMeeting">Place of meeting *</label>
+                <select
+                  id="placeOfMeeting"
+                  value={placeOfMeeting}
+                  onChange={(e) => setPlaceOfMeeting(e.target.value)}
+                  required
+                >
+                  <option value="">Select Online or In Person…</option>
+                  {MEETING_PLACE_OPTIONS.map((place) => (
+                    <option key={place} value={place}>{place}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
 
           <div className="meeting-field">
             <label htmlFor="lead">{scheduledMeeting ? 'Lead *' : 'Select Lead *'}</label>

@@ -3,6 +3,11 @@ import { Modal } from './Modal';
 import type { Lead, FollowUp } from '../types';
 import { resolveAccountManagerEmail } from '../utils/leadPermissions';
 import { getUserDisplayName } from '../utils/dataCleaning';
+import {
+  MEETING_PLACE_OPTIONS,
+  MEETING_TYPE_OPTIONS,
+  type MeetingPlace,
+} from '../utils/meetingPlanOptions';
 
 interface PlanMeetingModalProps {
   leads: Lead[];
@@ -13,6 +18,8 @@ interface PlanMeetingModalProps {
     meetingDetails: Omit<FollowUp, 'id' | 'type' | 'status'> & {
       durationMinutes?: number;
       meetingLink?: string;
+      placeOfMeeting?: MeetingPlace;
+      meetingType?: string;
       createdBy?: string;
       createdAt?: string;
       assignedTo?: string;
@@ -80,6 +87,8 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
     now.setMinutes(now.getMinutes() + 30);
     return now.toISOString().slice(0, 16);
   });
+  const [placeOfMeeting, setPlaceOfMeeting] = useState<MeetingPlace | ''>('');
+  const [meetingType, setMeetingType] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(60);
   const [meetingLink, setMeetingLink] = useState('');
   const [notes, setNotes] = useState('');
@@ -151,12 +160,26 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
       alert('Please select the Account Manager (Scheduled by).');
       return;
     }
+    if (!placeOfMeeting) {
+      alert('Please select Place of meeting (Online / In Person).');
+      return;
+    }
+    if (!meetingType.trim()) {
+      alert('Please select Meeting type.');
+      return;
+    }
+    if (placeOfMeeting === 'Online' && !meetingLink.trim()) {
+      alert('Please add a meeting URL for Online meetings.');
+      return;
+    }
     const createdAt = new Date().toISOString();
     onSchedule(selectedLeadId, {
       date: new Date(date).toISOString(),
       notes,
       durationMinutes,
-      meetingLink: meetingLink.trim(),
+      meetingLink: placeOfMeeting === 'Online' ? meetingLink.trim() : '',
+      placeOfMeeting,
+      meetingType: meetingType.trim(),
       createdBy: scheduledBy.trim(),
       assignedTo: scheduledBy.trim(),
       createdAt,
@@ -291,6 +314,44 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
         </div>
 
         <div className="meeting-field">
+          <label htmlFor="planned-meeting-type">
+            Meeting type <span className="text-rose-500 normal-case tracking-normal">*</span>
+          </label>
+          <select
+            id="planned-meeting-type"
+            value={meetingType}
+            onChange={(e) => setMeetingType(e.target.value)}
+            required
+          >
+            <option value="">Select meeting type…</option>
+            {MEETING_TYPE_OPTIONS.map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="meeting-field">
+          <label htmlFor="place-of-meeting">
+            Place of meeting <span className="text-rose-500 normal-case tracking-normal">*</span>
+          </label>
+          <select
+            id="place-of-meeting"
+            value={placeOfMeeting}
+            onChange={(e) => {
+              const next = e.target.value as MeetingPlace | '';
+              setPlaceOfMeeting(next);
+              if (next === 'In Person') setMeetingLink('');
+            }}
+            required
+          >
+            <option value="">Select Online or In Person…</option>
+            {MEETING_PLACE_OPTIONS.map((place) => (
+              <option key={place} value={place}>{place}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="meeting-field">
           <label htmlFor="meeting-duration">Duration (minutes)</label>
           <input
             id="meeting-duration"
@@ -303,21 +364,30 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
           />
         </div>
 
-        <div className="meeting-field">
-          <label htmlFor="meeting-link">Meeting link (optional)</label>
-          <input
-            id="meeting-link"
-            type="url"
-            value={meetingLink}
-            onChange={(e) => setMeetingLink(e.target.value)}
-            placeholder="https://zoom.us/j/… or meet.google.com/…"
-            inputMode="url"
-            autoComplete="url"
-          />
-          <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
-            Zoom, Google Meet, Teams, etc. Opens in a new tab when clicked from the agenda.
+        {placeOfMeeting === 'Online' ? (
+          <div className="meeting-field">
+            <label htmlFor="meeting-link">
+              Meeting URL <span className="text-rose-500 normal-case tracking-normal">*</span>
+            </label>
+            <input
+              id="meeting-link"
+              type="url"
+              value={meetingLink}
+              onChange={(e) => setMeetingLink(e.target.value)}
+              placeholder="https://zoom.us/j/… or meet.google.com/…"
+              inputMode="url"
+              autoComplete="url"
+              required
+            />
+            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+              Required for Online meetings. Zoom, Google Meet, Teams, etc.
+            </p>
+          </div>
+        ) : placeOfMeeting === 'In Person' ? (
+          <p className="text-xs text-slate-500 normal-case tracking-normal font-normal rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            In Person meeting — no meeting URL needed.
           </p>
-        </div>
+        ) : null}
 
         <div className="meeting-field">
           <label htmlFor="meeting-notes">Notes / Agenda</label>

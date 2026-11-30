@@ -2,7 +2,12 @@ import React, { useState, useEffect, useMemo } from 'react';
 import type { MeetingCheckInRecord, Lead, FollowUp } from '../types';
 import { SearchableFilterSelect } from './SearchableFilterSelect';
 import apiClient from '../services/apiClient';
-import { readScheduledFollowUpId } from '../utils/scheduledMeeting';
+import {
+  readMeetingTypeMark,
+  readPlaceOfMeeting,
+  readScheduledFollowUpId,
+  stripScheduledFollowUpId,
+} from '../utils/scheduledMeeting';
 
 interface CompletedMeetingsProps {
   meetingCheckIns: MeetingCheckInRecord[];
@@ -493,6 +498,19 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
     const createdByRaw = linkedFollowUp?.createdBy || meeting.createdBy || '';
     const createdAtRaw = linkedFollowUp?.createdAt || meeting.createdAt || '';
     const backfilledByScript = Boolean(linkedFollowUp?.backfilledByScript);
+    const placeLabel = String(
+      linkedFollowUp?.placeOfMeeting
+      || (meeting as { placeOfMeeting?: string }).placeOfMeeting
+      || readPlaceOfMeeting(meeting.notes)
+      || ''
+    ).trim();
+    const typeLabel = String(
+      meeting.meetingType
+      || linkedFollowUp?.meetingType
+      || readMeetingTypeMark(meeting.notes)
+      || ''
+    ).trim();
+    const displayNotes = stripScheduledFollowUpId(meeting.notes);
 
     return (
       <div className={`flex gap-3 ${options.isPrevious ? '' : ''}`}>
@@ -540,6 +558,20 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
             {getUserDisplayName(meeting.username)}
             {durationLabel ? ` · ${durationLabel}` : ''}
           </p>
+          {(placeLabel || typeLabel) && (
+            <p className="mt-1 flex flex-wrap gap-1.5">
+              {typeLabel ? (
+                <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                  {typeLabel}
+                </span>
+              ) : null}
+              {placeLabel ? (
+                <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                  {placeLabel}
+                </span>
+              ) : null}
+            </p>
+          )}
           {(createdByRaw || createdAtRaw) && (
             <p className="mt-0.5 text-xs text-slate-500">
               Created by {createdByRaw ? getUserDisplayName(createdByRaw) : '—'}
@@ -579,9 +611,9 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
             </p>
           )}
 
-          {meeting.notes && (
+          {displayNotes && (
             <p className="mt-2 text-sm text-slate-700 line-clamp-2">
-              {meeting.notes}
+              {displayNotes}
             </p>
           )}
 

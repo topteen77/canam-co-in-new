@@ -566,6 +566,8 @@ const App: React.FC = () => {
     notes?: string;
     durationMinutes?: number;
     meetingLink?: string;
+    placeOfMeeting?: 'Online' | 'In Person' | string;
+    meetingType?: string;
     createdBy?: string;
     createdAt?: string;
     assignedTo?: string;
@@ -574,6 +576,8 @@ const App: React.FC = () => {
       if (!lead) return;
       const durationNote = meetingDetails.durationMinutes ? `Duration: ${meetingDetails.durationMinutes} min.\n` : '';
       const link = String(meetingDetails.meetingLink || '').trim();
+      const place = String(meetingDetails.placeOfMeeting || '').trim();
+      const plannedType = String(meetingDetails.meetingType || '').trim();
       // Scheduled by = Account Manager (from plan form); Meeting created = always now
       const scheduledBy = String(meetingDetails.createdBy || meetingDetails.assignedTo || lead.accountManager || currentUser || '').trim();
       await handleAddFollowUp(leadId, {
@@ -582,6 +586,8 @@ const App: React.FC = () => {
           date: meetingDetails.date,
           notes: durationNote + (meetingDetails.notes || ''),
           meetingLink: link || undefined,
+          placeOfMeeting: place === 'Online' || place === 'In Person' ? place : undefined,
+          meetingType: plannedType || undefined,
           createdBy: scheduledBy || undefined,
           assignedTo: scheduledBy || undefined,
           createdAt: new Date().toISOString(),
