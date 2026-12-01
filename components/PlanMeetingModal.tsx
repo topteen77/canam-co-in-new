@@ -92,6 +92,7 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
   const [durationMinutes, setDurationMinutes] = useState(60);
   const [meetingLink, setMeetingLink] = useState('');
   const [notes, setNotes] = useState('');
+  const [justScheduled, setJustScheduled] = useState(false);
 
   const filteredLeads = useMemo(() => {
     if (!searchTerm.trim()) return safeLeads;
@@ -152,6 +153,7 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (justScheduled) return;
     if (!selectedLeadId) {
       alert('Please select an agency.');
       return;
@@ -184,11 +186,18 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
       assignedTo: scheduledBy.trim(),
       createdAt,
     });
+    setJustScheduled(true);
+    window.setTimeout(() => onClose(), 1600);
   };
 
   return (
     <Modal title="Plan a New Meeting" onClose={onClose} fullScreenOnMobile maxWidth="max-w-lg">
-      <form onSubmit={handleSubmit} className="space-y-4">
+      {justScheduled ? (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm font-medium text-emerald-800">
+          Meeting scheduled. This window will close automatically…
+        </div>
+      ) : null}
+      <form onSubmit={handleSubmit} className={`space-y-4 ${justScheduled ? 'pointer-events-none opacity-60' : ''}`}>
         <div className="meeting-field">
           <label htmlFor="lead-search">
             Agency / Partner <span className="text-rose-500 normal-case tracking-normal">*</span>
@@ -410,9 +419,10 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
           </button>
           <button
             type="submit"
-            className="w-full flex-1 min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700"
+            disabled={justScheduled}
+            className="w-full flex-1 min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
           >
-            Schedule Meeting
+            {justScheduled ? 'Scheduled…' : 'Schedule Meeting'}
           </button>
         </div>
       </form>

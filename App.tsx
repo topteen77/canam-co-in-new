@@ -592,7 +592,7 @@ const App: React.FC = () => {
           assignedTo: scheduledBy || undefined,
           createdAt: new Date().toISOString(),
       });
-      setPlanMeetingModalOpen(false);
+      // PlanMeetingModal shows a short success message, then calls onClose.
   }, [findLeadById, handleAddFollowUp, currentUser]);
 
   const handleBulkAddLeads = useCallback(async (newLeads: Array<Partial<Lead>>) => {

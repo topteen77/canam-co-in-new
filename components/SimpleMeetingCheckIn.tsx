@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { Modal } from './Modal';
 import apiClient from '../services/apiClient';
 import type { Lead } from '../types';
@@ -13,6 +13,16 @@ import {
 import { MEETING_PLACE_OPTIONS, MEETING_TYPE_OPTIONS } from '../utils/meetingPlanOptions';
 import { evaluateCheckInIdentity } from '../shared/meetingCheckInIdentity.js';
 import { getUserDisplayName } from '../utils/dataCleaning';
+
+/** Outcomes / places that do not need end-of-meeting photos. */
+const OUTCOMES_WITHOUT_END_PHOTOS = new Set([
+  'cancelled',
+  'rescheduled',
+  'no_show',
+  'online_meeting',
+]);
+
+const AUTO_CLOSE_MS = 1600;
 
 interface SimpleMeetingCheckInProps {
   isOpen: boolean;
@@ -62,6 +72,8 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
   const [meetingOutcome, setMeetingOutcome] = useState('');
   const [completionNotes, setCompletionNotes] = useState('');
   const [rescheduleDate, setRescheduleDate] = useState('');
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const autoCloseTimerRef = useRef<number | null>(null);
 
   // Photo upload states
   const [checkInPhotos, setCheckInPhotos] = useState<string[]>([]);
@@ -333,7 +345,6 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
       await apiClient.post('/meetings/check-in', meetingData);
 
       console.log('✅ Meeting started successfully');
-      alert('Meeting started successfully!');
 
       setSelectedSalesPerson('');
       setPersonMeetingName('');
@@ -342,8 +353,8 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
       setCheckInPhotos([]);
       setUploadedPhotoSize('');
 
-      await checkActiveMeeting();
       await onMeetingsChange?.();
+      closeAfterSuccess('Meeting started. This window will close automatically…');
     } catch (error: any) {
       console.error('❌ Error starting meeting:', error);
 
@@ -429,10 +440,46 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
   const outcomeCommentsMissing = !meetingOutcome || !completionNotes.trim();
   const rescheduleSlotMissing = needsRescheduleSlot && !String(rescheduleDate || '').trim();
   const cannotCompleteMeeting = outcomeCommentsMissing || rescheduleSlotMissing;
+  const activePlaceForPhotos = String(
+    scheduledMeeting?.placeOfMeeting
+    || (activeMeeting as { placeOfMeeting?: string } | null)?.placeOfMeeting
+    || readPlaceOfMeeting(activeMeeting?.notes)
+    || placeOfMeeting
+    || ''
+  ).trim();
+  const skipEndPhotos =
+    OUTCOMES_WITHOUT_END_PHOTOS.has(meetingOutcome)
+    || /^online$/i.test(activePlaceForPhotos)
+    || meetingOutcome === 'online_meeting';
 
   useEffect(() => {
     if (!needsRescheduleSlot) setRescheduleDate('');
   }, [needsRescheduleSlot]);
+
+  useEffect(() => {
+    if (skipEndPhotos && completionPhotos.length > 0) {
+      setCompletionPhotos([]);
+    }
+  }, [skipEndPhotos, completionPhotos.length]);
+
+  useEffect(() => () => {
+    if (autoCloseTimerRef.current != null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const closeAfterSuccess = (message: string) => {
+    setStatusBanner(message);
+    if (autoCloseTimerRef.current != null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+    }
+    autoCloseTimerRef.current = window.setTimeout(() => {
+      setStatusBanner(null);
+      autoCloseTimerRef.current = null;
+      onClose();
+    }, AUTO_CLOSE_MS);
+  };
 
   const handleEndMeeting = async () => {
     if (!activeMeeting) return;
@@ -477,6 +524,7 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
         durationMinutes = 0;
       }
 
+      const photosToSave = skipEndPhotos ? [] : completionPhotos;
       const updateData = {
         checkOutTime: now.toISOString(),
         meetingDuration: durationMinutes,
@@ -484,10 +532,10 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
         meetingOutcome: meetingOutcome,
         completionNotes: completionNotes,
         // Photo upload fields for completion
-        completionPhotos: completionPhotos,
+        completionPhotos: photosToSave,
         photoUploadCount: {
           checkIn: activeMeeting.checkInPhotos?.length || 0,
-          completion: completionPhotos.length
+          completion: photosToSave.length
         },
         // Fix the invalid start time if it was invalid
         checkInTime: startTime.toISOString(),
@@ -512,17 +560,17 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
             : undefined,
         });
       }
-      alert(
-        needsRescheduleSlot
-          ? `Meeting marked as ${meetingOutcome.replace('_', ' ')}. The same calendar meeting was moved to the new time.`
-          : `Meeting ended successfully! Duration: ${durationMinutes} minutes`
-      );
+      const doneMessage = needsRescheduleSlot
+        ? `Meeting marked as ${meetingOutcome.replace('_', ' ')}. Closing…`
+        : `Meeting ended (${durationMinutes} min). Closing…`;
 
       setActiveMeeting(null);
       setMeetingOutcome('');
       setCompletionNotes('');
       setRescheduleDate('');
+      setCompletionPhotos([]);
       await onMeetingsChange?.();
+      closeAfterSuccess(doneMessage);
 
     } catch (error: any) {
       console.error('❌ Error ending meeting:', error);
@@ -560,6 +608,11 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
       fullScreenOnMobile
       maxWidth="max-w-lg"
     >
+      {statusBanner ? (
+        <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
+          {statusBanner}
+        </div>
+      ) : null}
       {activeMeeting ? (
         <div className="space-y-4">
           <div className="meeting-info-panel">
@@ -612,6 +665,7 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
             >
               <option value="">Select outcome</option>
               <option value="successful">Successful</option>
+              <option value="online_meeting">Online meeting</option>
               <option value="rescheduled">Rescheduled (same meeting)</option>
               <option value="cancelled">Cancelled</option>
               <option value="no_show">No Show / agent not joining (reschedule same)</option>
@@ -656,59 +710,65 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
             )}
           </div>
 
-          <div className="meeting-field">
-            <label>End Photos (optional)</label>
-            <div className="meeting-photo-box">
-              <EnhancedPhotoUpload
-                onUploadComplete={handleCompletionPhotoUpload}
-                onUploadError={handlePhotoUploadError}
-                disabled={isSubmitting}
-                maxFileSize={50}
-                compressionQuality={0.7}
-                showCameraInGallery={true}
-              />
-            </div>
-
-            {photoUploadError && (
-              <p className="mt-2 text-sm text-rose-600">{photoUploadError}</p>
-            )}
-
-            {completionPhotos.length > 0 && (
-              <div className="mt-3">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-emerald-700">
-                    {completionPhotos.length} photo{completionPhotos.length !== 1 ? 's' : ''} added
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCompletionPhotos([])}
-                    className="text-xs text-rose-600 hover:text-rose-800 underline"
-                  >
-                    Clear all
-                  </button>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {completionPhotos.map((photo, index) => (
-                    <div key={index} className="relative">
-                      <img
-                        src={photo}
-                        alt={`Completion photo ${index + 1}`}
-                        className="w-full h-20 object-cover rounded-lg border border-slate-200"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeCompletionPhoto(index)}
-                        className="absolute top-1 right-1 bg-rose-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs"
-                        title="Remove photo"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
+          {!skipEndPhotos ? (
+            <div className="meeting-field">
+              <label>End Photos (optional)</label>
+              <div className="meeting-photo-box">
+                <EnhancedPhotoUpload
+                  onUploadComplete={handleCompletionPhotoUpload}
+                  onUploadError={handlePhotoUploadError}
+                  disabled={isSubmitting}
+                  maxFileSize={50}
+                  compressionQuality={0.7}
+                  showCameraInGallery={true}
+                />
               </div>
-            )}
-          </div>
+
+              {photoUploadError && (
+                <p className="mt-2 text-sm text-rose-600">{photoUploadError}</p>
+              )}
+
+              {completionPhotos.length > 0 && (
+                <div className="mt-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-emerald-700">
+                      {completionPhotos.length} photo{completionPhotos.length !== 1 ? 's' : ''} added
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCompletionPhotos([])}
+                      className="text-xs text-rose-600 hover:text-rose-800 underline"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {completionPhotos.map((photo, index) => (
+                      <div key={index} className="relative">
+                        <img
+                          src={photo}
+                          alt={`Completion photo ${index + 1}`}
+                          className="w-full h-20 object-cover rounded-lg border border-slate-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeCompletionPhoto(index)}
+                          className="absolute top-1 right-1 bg-rose-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs"
+                          title="Remove photo"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              End photos are not required for cancelled, rescheduled, no-show, or online meetings.
+            </p>
+          )}
 
           <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
             <button
@@ -721,10 +781,12 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
             <button
               type="button"
               onClick={handleEndMeeting}
-              disabled={isSubmitting || cannotCompleteMeeting}
+              disabled={isSubmitting || cannotCompleteMeeting || Boolean(statusBanner)}
               className="w-full flex-1 min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50"
             >
-              {isSubmitting
+              {statusBanner
+                ? 'Closing…'
+                : isSubmitting
                 ? 'Saving meeting and photos…'
                 : needsRescheduleSlot
                   ? 'Save & Reschedule Same Meeting'
