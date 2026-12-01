@@ -942,8 +942,8 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
               className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
             >
               <option value="">Select (Optional)</option>
-              {currentUser && <option value={currentUser}>Me ({getUserDisplayName(currentUser)})</option>}
-              {availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role}</option>)}
+              {currentUser && <option value={currentUser}>Me ({getUserDisplayName(currentUser, availableUsers)}) ({currentUser})</option>}
+              {availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role} ({u.email})</option>)}
             </select>
           </div>
           <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">
@@ -954,8 +954,8 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
               className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
             >
               <option value="">Select (Optional)</option>
-              {currentUser && <option value={currentUser}>Me ({getUserDisplayName(currentUser)})</option>}
-              {availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role}</option>)}
+              {currentUser && <option value={currentUser}>Me ({getUserDisplayName(currentUser, availableUsers)}) ({currentUser})</option>}
+              {availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role} ({u.email})</option>)}
             </select>
           </div>
           <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">

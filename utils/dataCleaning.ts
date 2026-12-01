@@ -130,6 +130,19 @@ export const getUserDisplayName = (emailOrUsername: string, availableUsers: any[
   return cleanEmail.split('@')[0];
 };
 
+/** Name plus email, so two account managers who share a name stay distinct. */
+export const formatUserWithEmail = (stored: string | null | undefined, availableUsers: any[] = []): string => {
+  const raw = String(stored || '').trim();
+  if (!raw) return 'N/A';
+  const name = getUserDisplayName(raw, availableUsers);
+  const matched = (availableUsers || []).find(
+    (user) => user?.email && String(user.email).toLowerCase() === raw.toLowerCase()
+  );
+  const email = String(matched?.email || (raw.includes('@') ? raw : '')).trim();
+  if (!email || email.toLowerCase() === String(name).toLowerCase()) return name;
+  return `${name} (${email})`;
+};
+
 /**
  * Cleans user data for display in tables and lists
  */

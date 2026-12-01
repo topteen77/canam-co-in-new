@@ -43,20 +43,13 @@ interface LeadDetailsModalProps {
 
 const FOLLOW_UP_STATUSES: FollowUpStatus[] = ['Planned'];
 
-function userSelectLabel(
-  user: { name?: string; email?: string; role?: string },
-  users: Array<{ name?: string; email?: string; role?: string }>
-): string {
+function userSelectLabel(user: { name?: string; email?: string; role?: string }): string {
   const name = String(user.name || user.email || 'User').trim();
   const role = String(user.role || '').trim();
-  const key = `${name.toLowerCase()}|${role.toLowerCase()}`;
-  const shared = users.filter((other) => {
-    const otherName = String(other.name || other.email || '').trim().toLowerCase();
-    const otherRole = String(other.role || '').trim().toLowerCase();
-    return `${otherName}|${otherRole}` === key;
-  });
+  const email = String(user.email || '').trim();
   const base = role ? `${name} - ${role}` : name;
-  return shared.length > 1 && user.email ? `${base} (${user.email})` : base;
+  if (!email || email.toLowerCase() === name.toLowerCase()) return base;
+  return `${base} (${email})`;
 }
 
 // Country Interest Selector Component
@@ -226,6 +219,15 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
     // Fallback: Extract name from email (before @ symbol)
     const emailPrefix = email.split('@')[0];
     return emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
+  };
+  const formatPersonWithEmail = (stored?: string): string => {
+    const raw = String(stored || '').trim();
+    if (!raw) return 'N/A';
+    const name = getUserDisplayName(raw);
+    const matched = (availableUsers || []).find((u) => u.email && u.email.toLowerCase() === raw.toLowerCase());
+    const email = String(matched?.email || (raw.includes('@') ? raw : '')).trim();
+    if (!email || email.toLowerCase() === name.toLowerCase()) return name;
+    return `${name} (${email})`;
   };
   const [activeTab, setActiveTab] = useState<'details' | 'followups' | 'history' | 'recordings'>(initialActiveTab || 'details');
   const [ownerHistory, setOwnerHistory] = useState<LeadOwnerHistoryRow[]>([]);
@@ -975,14 +977,14 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                     >
                       <option value="">Select Account Manager</option>
                       <option value={currentUser}>
-                        Me ({getUserDisplayName(currentUser)}) - Current User
+                        Me ({getUserDisplayName(currentUser)}) - Current User ({currentUser})
                       </option>
                       {availableUsers.filter(user => user.role === 'Account Manager' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
-                        <option key={user.id ?? user.email ?? `am-${idx}`} value={user.email}>{userSelectLabel(user, availableUsers)}</option>
+                        <option key={user.id ?? user.email ?? `am-${idx}`} value={user.email}>{userSelectLabel(user)}</option>
                       ))}
                     </select>
                   ) : (
-                    <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.accountManager ? getUserDisplayName(lead.accountManager) : 'Not assigned'}</p>
+                    <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.accountManager ? formatPersonWithEmail(lead.accountManager) : 'Not assigned'}</p>
                   )}
                 </div>
                 ))}
@@ -998,10 +1000,10 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                     >
                       <option value="">Select Sales Person</option>
                       <option value={currentUser}>
-                        Me ({getUserDisplayName(currentUser)}) - Current User
+                        Me ({getUserDisplayName(currentUser)}) - Current User ({currentUser})
                       </option>
                       {availableUsers.filter(user => user.role === 'Sales' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
-                        <option key={user.id ?? user.email ?? `sp-${idx}`} value={user.email}>{userSelectLabel(user, availableUsers)}</option>
+                        <option key={user.id ?? user.email ?? `sp-${idx}`} value={user.email}>{userSelectLabel(user)}</option>
                       ))}
                     </select>
                   ) : (
@@ -1612,7 +1614,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                         className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
                       >
                         {availableUsers.map((user, idx) => (
-                          <option key={user.id ?? user.email ?? `user-${idx}`} value={user.email}>{userSelectLabel(user, availableUsers)}</option>
+                          <option key={user.id ?? user.email ?? `user-${idx}`} value={user.email}>{userSelectLabel(user)}</option>
                         ))}
                       </select>
                     </div>
@@ -1748,7 +1750,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                                     >
                                       <option value="">Select user</option>
                                       {(Array.isArray(availableUsers) ? availableUsers : []).map((user) => (
-                                        <option key={user.email || user.id} value={user.email}>{user.name || user.email}</option>
+                                        <option key={user.email || user.id} value={user.email}>{userSelectLabel(user)}</option>
                                       ))}
                                     </select>
                                   </div>
@@ -1803,7 +1805,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                                 <p>
                                   📅 Scheduled: <span className={new Date(followUp.date) < new Date() && followUp.status === 'Planned' ? 'text-red-600 font-semibold' : ''}>{formatDate(followUp.date)}</span>
                                 </p>
-                                <p>👤 Assigned to: {getUserDisplayName(followUp.assignedTo || lead.accountManager)}</p>
+                                <p>👤 Assigned to: {formatPersonWithEmail(followUp.assignedTo || lead.accountManager)}</p>
                                 <p>📝 Created by: {followUp.createdBy ? getUserDisplayName(followUp.createdBy) : '—'}</p>
                                 <p>
                                   🕒 Created: {followUp.createdAt ? formatDate(followUp.createdAt) : '—'}

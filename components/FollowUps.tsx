@@ -200,6 +200,15 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     const emailPrefix = email.split('@')[0];
     return emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
   };
+  const formatPersonWithEmail = (stored?: string): string => {
+    const raw = String(stored || '').trim();
+    if (!raw) return 'N/A';
+    const name = getUserDisplayName(raw);
+    const matched = (availableUsers || []).find((u) => u.email && u.email.toLowerCase() === raw.toLowerCase());
+    const email = String(matched?.email || (raw.includes('@') ? raw : '')).trim();
+    if (!email || email.toLowerCase() === name.toLowerCase()) return name;
+    return `${name} (${email})`;
+  };
 
   // Sort function for follow-ups
   const sortFollowUps = (followUps: (FollowUp & { leadId: string; agencyName: string; leadStatus: string })[]) => {
@@ -1176,7 +1185,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                       {paginatedFollowUps.map((followUp, index) => {
                         const lead = leads.find(l => l.id === followUp.leadId);
                         const assignedUser = lead?.accountManager || followUp.assignedTo;
-                        const assignedName = assignedUser ? getUserDisplayName(assignedUser) : null;
+                        const assignedName = assignedUser ? formatPersonWithEmail(assignedUser) : null;
                         const isOverdue = new Date(followUp.date) < new Date() && followUp.status === 'Planned';
                         const notesPreview = followUp.notes
                           ? (followUp.notes.length > 140 ? `${followUp.notes.slice(0, 140)}…` : followUp.notes)
@@ -1765,7 +1774,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                 </div>
                 <div>
                   <span className="font-medium text-blue-700">Assigned To:</span>
-                  <span className="ml-2 text-blue-800">{getUserDisplayName(editingFollowUp.assignedTo)}</span>
+                  <span className="ml-2 text-blue-800">{formatPersonWithEmail(editingFollowUp.assignedTo)}</span>
                 </div>
                 <div className="md:col-span-2">
                   <span className="font-medium text-blue-700">Notes:</span>
@@ -1824,7 +1833,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                               {followUp.updatedAt && followUp.updatedAt !== followUp.createdAt && (
                                 <p><span className="font-medium">Last Updated:</span> {formatDate(followUp.updatedAt)}</p>
                               )}
-                              <p><span className="font-medium">Assigned To:</span> {getUserDisplayName(followUp.assignedTo)}</p>
+                              <p><span className="font-medium">Assigned To:</span> {formatPersonWithEmail(followUp.assignedTo)}</p>
                               {followUp.createdBy && (
                                 <p><span className="font-medium">Created By:</span> {getUserDisplayName(followUp.createdBy)}</p>
                               )}

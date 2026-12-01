@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
 import type { Lead, FollowUp } from '../types';
 import { resolveAccountManagerEmail } from '../utils/leadPermissions';
-import { getUserDisplayName } from '../utils/dataCleaning';
+import { formatUserWithEmail, getUserDisplayName } from '../utils/dataCleaning';
 import {
   MEETING_PLACE_OPTIONS,
   MEETING_TYPE_OPTIONS,
@@ -234,7 +234,7 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
                   filteredLeads.map((lead) => {
                     const city = leadCityLabel(lead, searchTerm);
                     const amLabel = lead.accountManager
-                      ? getUserDisplayName(lead.accountManager, safeUsers)
+                      ? formatUserWithEmail(lead.accountManager, safeUsers)
                       : '';
                     return (
                     <li
@@ -292,7 +292,7 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             </option>
             {accountManagerOptions.map((u) => (
               <option key={u.email} value={u.email}>
-                {u.name}{u.role ? ` — ${u.role}` : ''}
+                {u.name}{u.role ? ` — ${u.role}` : ''} ({u.email})
               </option>
             ))}
           </select>
@@ -300,7 +300,7 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
               Auto-selected from lead AM:{' '}
               <span className="font-semibold text-slate-700">
-                {getUserDisplayName(scheduledBy || selectedLead.accountManager, safeUsers)}
+                {formatUserWithEmail(scheduledBy || selectedLead.accountManager, safeUsers)}
               </span>
             </p>
           ) : selectedLeadId ? (

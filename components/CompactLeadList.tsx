@@ -1130,12 +1130,12 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                 onClick={() => {
                           const accountManagerOptions = availableUsers
                             .filter(user => user.role === 'Account Manager' || user.role === 'Admin' || user.role === 'SubAdmin')
-                            .map(user => `<option value="${user.email}">${user.name} (${user.role})</option>`)
+                            .map(user => `<option value="${user.email}">${user.name} - ${user.role} (${user.email})</option>`)
                             .join('');
                           
                           const salesPersonOptions = availableUsers
                             .filter(user => user.role === 'Sales' || user.role === 'Admin' || user.role === 'SubAdmin')
-                            .map(user => `<option value="${user.email}">${user.name} (${user.role})</option>`)
+                            .map(user => `<option value="${user.email}">${user.name} - ${user.role} (${user.email})</option>`)
                             .join('');
                                   
                                   const dialog = document.createElement('div');

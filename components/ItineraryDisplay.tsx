@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { Lead, FollowUp, MeetingCheckInRecord } from '../types';
 import { PlusIcon } from './icons/SparklesIcon';
 import { SearchableFilterSelect } from './SearchableFilterSelect';
-import { getUserDisplayName } from '../utils/dataCleaning';
+import { formatUserWithEmail, getUserDisplayName } from '../utils/dataCleaning';
 import { canFixBlankMeetingMeta, emailsMatch, resolveAccountManagerEmail } from '../utils/leadPermissions';
 import { isActiveMeetingRecord, meetingBelongsToUser, userHasActiveMeeting } from '../utils/meetingActive';
 import { readScheduledFollowUpId, stripScheduledFollowUpId, type ScheduledMeetingStart } from '../utils/scheduledMeeting';
@@ -413,7 +413,7 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
   const managerOptions = useMemo(
     () => uniqueSorted(visibleMeetings.map((meeting) => meeting.accountManager || '')).map((email) => ({
       value: email,
-      label: getUserDisplayName(email, availableUsers),
+      label: formatUserWithEmail(email, availableUsers),
     })),
     [visibleMeetings, availableUsers]
   );
@@ -1060,7 +1060,7 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                     <option value="">Select account manager</option>
                     {(Array.isArray(availableUsers) ? availableUsers : []).map((user) => (
                       <option key={user.email || user.id} value={user.email || ''}>
-                        {user.name || user.email}
+                        {user.name || user.email}{user.role ? ` - ${user.role}` : ''} ({user.email})
                       </option>
                     ))}
                   </select>

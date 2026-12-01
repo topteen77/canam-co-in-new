@@ -8,7 +8,7 @@ import { SimplePhotoUpload } from './SimplePhotoUpload';
 import { EnhancedPhotoCapture } from './EnhancedPhotoCapture';
 import { isActiveMeetingRecord, meetingBelongsToUser } from '../utils/meetingActive';
 import { evaluateCheckInIdentity } from '../shared/meetingCheckInIdentity.js';
-import { getUserDisplayName } from '../utils/dataCleaning';
+import { formatUserWithEmail, getUserDisplayName } from '../utils/dataCleaning';
 
 interface MeetingCheckInModalProps {
   isOpen: boolean;
@@ -593,7 +593,7 @@ export const MeetingCheckInModal: React.FC<MeetingCheckInModalProps> = ({
                           <div className="text-sm text-slate-500">
                             Status: {lead.status}
                             {lead.accountManager && (
-                              <span className="ml-2">• AM: {lead.accountManager}</span>
+                              <span className="ml-2">• AM: {formatUserWithEmail(lead.accountManager, availableUsers)}</span>
                             )}
                           </div>
                         </div>

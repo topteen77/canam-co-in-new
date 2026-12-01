@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import type { Lead, AgentCategory, LeadStatus, LeadSource } from '../types';
 import { AGENT_CATEGORIES, LEAD_STATUSES, LEAD_SOURCES } from '../types';
 import { MultiSelect } from './MultiSelect';
-import { getUserDisplayName } from '../utils/dataCleaning';
+import { formatUserWithEmail } from '../utils/dataCleaning';
 
 interface AgentDashboardProps {
   leads: Lead[];
@@ -406,7 +406,7 @@ const AgentDashboard: React.FC<AgentDashboardProps> = ({
               <MultiSelect
                 options={uniqueAccountManagers.map(manager => ({
                   value: manager,
-                  label: getUserDisplayName(manager, availableUsers)
+                  label: formatUserWithEmail(manager, availableUsers)
                 }))}
                 selectedValues={filters.accountManagers}
                 onChange={(values) => setFilters(prev => ({ ...prev, accountManagers: values }))}

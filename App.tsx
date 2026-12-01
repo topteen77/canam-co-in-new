@@ -752,7 +752,7 @@ const App: React.FC = () => {
                               className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white">
                               <option value="">Select (Optional)</option>
                               <option value={currentUser ?? ''}>Me</option>
-                              {availableUsers.map(u => <option key={u.id} value={u.email}>{u.name || u.email}</option>)}
+                              {availableUsers.map(u => <option key={u.id} value={u.email}>{u.name || u.email}{u.role ? ` - ${u.role}` : ''} ({u.email})</option>)}
                           </select>
                       </div>
                       <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">
@@ -761,7 +761,7 @@ const App: React.FC = () => {
                               className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white">
                               <option value="">Select (Optional)</option>
                               <option value={currentUser ?? ''}>Me</option>
-                              {availableUsers.map(u => <option key={u.id} value={u.email}>{u.name || u.email}</option>)}
+                              {availableUsers.map(u => <option key={u.id} value={u.email}>{u.name || u.email}{u.role ? ` - ${u.role}` : ''} ({u.email})</option>)}
                           </select>
                       </div>
                       <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">
