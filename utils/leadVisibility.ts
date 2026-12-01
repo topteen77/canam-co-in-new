@@ -1,4 +1,4 @@
-import { canMutateLead, emailsMatch } from './leadPermissions';
+import { canMutateLead, emailsMatch, identityMatchesUser, type UserLike } from './leadPermissions';
 import { DEFAULT_CONTACT_COUNTRY } from './countriesAndCities';
 
 export type LeadSearchFilters = {
@@ -72,15 +72,16 @@ export function getAssignedLeads<T extends {
   createdBy?: string;
 }>(
   leads: T[],
-  opts: { isAdmin?: boolean; currentUser?: string | null }
+  opts: { isAdmin?: boolean; currentUser?: string | null; users?: UserLike[] }
 ): T[] {
   if (opts.isAdmin) return leads;
-  const email = (opts.currentUser || '').toLowerCase();
-  if (!email) return [];
+  const email = opts.currentUser || '';
+  if (!email.trim()) return [];
+  const users = opts.users || [];
   return leads.filter(l =>
-    (l.accountManager && String(l.accountManager).toLowerCase() === email) ||
-    (l.salesPerson && String(l.salesPerson).toLowerCase() === email) ||
-    (l.createdBy && String(l.createdBy).toLowerCase() === email)
+    identityMatchesUser(l.accountManager, email, users) ||
+    identityMatchesUser(l.salesPerson, email, users) ||
+    identityMatchesUser(l.createdBy, email, users)
   );
 }
 
@@ -109,19 +110,19 @@ export const LEAD_RELATION_HEADERS: Record<LeadRelation, string> = {
 
 export function getLeadRelation(
   lead: { accountManager?: string; createdBy?: string; salesPerson?: string } | null | undefined,
-  opts: { currentUser?: string | null; isAdmin?: boolean }
+  opts: { currentUser?: string | null; isAdmin?: boolean; users?: UserLike[] }
 ): LeadRelation {
   if (!lead) return 'unrelated';
   if (opts.isAdmin) return 'mine';
   if (canMutateLead(lead, opts)) return 'mine';
-  if (emailsMatch(lead.createdBy, opts.currentUser)) return 'createdByMe';
-  if (emailsMatch(lead.salesPerson, opts.currentUser)) return 'createdByMe';
+  if (identityMatchesUser(lead.createdBy, opts.currentUser, opts.users)) return 'createdByMe';
+  if (identityMatchesUser(lead.salesPerson, opts.currentUser, opts.users)) return 'createdByMe';
   return 'unrelated';
 }
 
 export function getLeadRelationBadge(
   lead: { accountManager?: string; createdBy?: string; salesPerson?: string } | null | undefined,
-  opts: { currentUser?: string | null; isAdmin?: boolean }
+  opts: { currentUser?: string | null; isAdmin?: boolean; users?: UserLike[] }
 ): { label: string; className: string } | null {
   const relation = getLeadRelation(lead, opts);
   if (relation === 'mine') return null;
@@ -141,7 +142,7 @@ export function partitionLeadsByOwnership<T extends {
   salesPerson?: string;
 }>(
   leads: T[],
-  opts: { currentUser?: string | null; isAdmin?: boolean }
+  opts: { currentUser?: string | null; isAdmin?: boolean; users?: UserLike[] }
 ): {
   ownLeads: T[];
   createdByMeLeads: T[];

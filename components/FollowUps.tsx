@@ -9,6 +9,7 @@ import { SimplePagination } from './SimplePagination';
 import { CustomDateTimePicker } from './CustomDateTimePicker';
 import { UserFilterOptions } from './UserFilterOptions';
 import { isInactiveUser } from '../utils/userSelect';
+import { identityMatchesUser } from '../utils/leadPermissions';
 
 
 interface FollowUpsProps {
@@ -273,15 +274,21 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
       const lead = leads.find(l => l.id === followUp.leadId);
       if (!lead) return false;
 
-      // Show follow-ups if user is assigned to the follow-up, manages the lead, or created it
-      const isAssignedToFollowUp = followUp.assignedTo === currentUser || followUp.createdBy === currentUser;
-      const managesLead = lead.accountManager === currentUser || lead.salesPerson === currentUser || lead.createdBy === currentUser;
+      // Show follow-ups if user is assigned to the follow-up, manages the lead, or created it.
+      // Match duplicate active logins that share the same name and role.
+      const isAssignedToFollowUp =
+        identityMatchesUser(followUp.assignedTo, currentUser, availableUsers) ||
+        identityMatchesUser(followUp.createdBy, currentUser, availableUsers);
+      const managesLead =
+        identityMatchesUser(lead.accountManager, currentUser, availableUsers) ||
+        identityMatchesUser(lead.salesPerson, currentUser, availableUsers) ||
+        identityMatchesUser(lead.createdBy, currentUser, availableUsers);
 
       const shouldShow = isAssignedToFollowUp || managesLead;
 
       return shouldShow;
     });
-  }, [allFollowUps, isAdmin, currentUser, leads]);
+  }, [allFollowUps, isAdmin, currentUser, leads, availableUsers]);
 
   // All follow-ups with simple filtering
   const allFollowUpsFiltered = useMemo(() => {

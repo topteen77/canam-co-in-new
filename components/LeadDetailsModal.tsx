@@ -12,7 +12,7 @@ import MeetingRemarksIntegration from './MeetingRemarksIntegration';
 import { MultiSelect } from './MultiSelect';
 import { CustomDateTimePicker } from './CustomDateTimePicker';
 import { SimplePagination } from './SimplePagination';
-import { canMutateLead, resolveAccountManagerEmail } from '../utils/leadPermissions';
+import { canMutateLead, identityMatchesUser, resolveAccountManagerEmail } from '../utils/leadPermissions';
 import { leadFocusLabel, type LeadFocusField } from '../utils/leadFocus';
 import apiClient from '../services/apiClient';
 import { callStatusLabel } from '../utils/callStatusLabel';
@@ -42,6 +42,22 @@ interface LeadDetailsModalProps {
 }
 
 const FOLLOW_UP_STATUSES: FollowUpStatus[] = ['Planned'];
+
+function userSelectLabel(
+  user: { name?: string; email?: string; role?: string },
+  users: Array<{ name?: string; email?: string; role?: string }>
+): string {
+  const name = String(user.name || user.email || 'User').trim();
+  const role = String(user.role || '').trim();
+  const key = `${name.toLowerCase()}|${role.toLowerCase()}`;
+  const shared = users.filter((other) => {
+    const otherName = String(other.name || other.email || '').trim().toLowerCase();
+    const otherRole = String(other.role || '').trim().toLowerCase();
+    return `${otherName}|${otherRole}` === key;
+  });
+  const base = role ? `${name} - ${role}` : name;
+  return shared.length > 1 && user.email ? `${base} (${user.email})` : base;
+}
 
 // Country Interest Selector Component
 export const CountryInterestSelector: React.FC<{ value: string[], onChange: (countries: string[]) => void }> = ({ value, onChange }) => {
@@ -331,11 +347,12 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
     if (!isOpen || !lead) return;
     const amEmail = resolveAccountManagerEmail(lead.accountManager, availableUsers);
     if (!amEmail) return;
+    const assignedTo = identityMatchesUser(amEmail, currentUser, availableUsers) ? currentUser : amEmail;
     setNewFollowUp((prev) => ({
       ...prev,
-      assignedTo: amEmail,
+      assignedTo,
     }));
-  }, [isOpen, lead?.id, lead?.accountManager, availableUsers]);
+  }, [isOpen, lead?.id, lead?.accountManager, availableUsers, currentUser]);
 
   // Contact editing state
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
@@ -434,8 +451,8 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
   // Reset page when lead changes; only AM / admin open in edit mode
   useEffect(() => {
     setFollowUpPage(1);
-    setIsEditing(canMutateLead(lead, { currentUser, isAdmin }));
-  }, [lead, currentUser, isAdmin]);
+    setIsEditing(canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }));
+  }, [lead, currentUser, isAdmin, availableUsers]);
 
   // Reset contact modal when editing mode changes
   useEffect(() => {
@@ -454,7 +471,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
   const displayCountryInterest = Array.isArray(lead.countryInterest) ? lead.countryInterest : ['Canada'];
 
   // Admin can always edit/assign. Others only if they are this lead's current account manager.
-  const canEdit = canMutateLead(lead, { currentUser, isAdmin });
+  const canEdit = canMutateLead(lead, { currentUser, isAdmin, users: availableUsers });
 
   // Stable id for API calls: prefer id, fallback firebase_id; never use literal "null" or empty
   const effectiveLeadId = (): string => {
@@ -961,7 +978,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                         Me ({getUserDisplayName(currentUser)}) - Current User
                       </option>
                       {availableUsers.filter(user => user.role === 'Account Manager' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
-                        <option key={user.id ?? user.email ?? `am-${idx}`} value={user.email}>{user.name} - {user.role}</option>
+                        <option key={user.id ?? user.email ?? `am-${idx}`} value={user.email}>{userSelectLabel(user, availableUsers)}</option>
                       ))}
                     </select>
                   ) : (
@@ -984,7 +1001,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                         Me ({getUserDisplayName(currentUser)}) - Current User
                       </option>
                       {availableUsers.filter(user => user.role === 'Sales' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
-                        <option key={user.id ?? user.email ?? `sp-${idx}`} value={user.email}>{user.name} - {user.role}</option>
+                        <option key={user.id ?? user.email ?? `sp-${idx}`} value={user.email}>{userSelectLabel(user, availableUsers)}</option>
                       ))}
                     </select>
                   ) : (
@@ -1595,7 +1612,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                         className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
                       >
                         {availableUsers.map((user, idx) => (
-                          <option key={user.id ?? user.email ?? `user-${idx}`} value={user.email}>{user.name} - {user.role}</option>
+                          <option key={user.id ?? user.email ?? `user-${idx}`} value={user.email}>{userSelectLabel(user, availableUsers)}</option>
                         ))}
                       </select>
                     </div>

@@ -1,5 +1,6 @@
 import type { Lead, FollowUp, MeetingCheckInRecord } from '../types';
 import { isActiveMeetingRecord, meetingBelongsToUser } from './meetingActive';
+import { identityMatchesUser, type UserLike } from './leadPermissions';
 
 export type NotificationCategory =
   | 'call'
@@ -40,6 +41,7 @@ interface BuildNotificationParams {
   leads: Lead[];
   meetingCheckInRecords: MeetingCheckInRecord[];
   preferences: NotificationPreferences;
+  users?: UserLike[];
 }
 
 const normalizeCategory = (followUpType?: FollowUp['type']): NotificationCategory => {
@@ -53,18 +55,17 @@ const normalizeCategory = (followUpType?: FollowUp['type']): NotificationCategor
   return 'other';
 };
 
-export const isLeadOwnedByUser = (lead: Lead, userEmail: string, isAdmin: boolean) => {
+export const isLeadOwnedByUser = (lead: Lead, userEmail: string, isAdmin: boolean, users: UserLike[] = []) => {
   if (isAdmin) return true;
 
   // 🟢 SAFE FIX: If followUps is null, undefined, or not a list, use empty list []
   const safeFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
 
   return (
-    lead.accountManager === userEmail ||
-    lead.salesPerson === userEmail ||
-    lead.createdBy === userEmail ||
-    // Now runs safely on the empty list instead of crashing
-    safeFollowUps.some(fu => fu.assignedTo === userEmail) 
+    identityMatchesUser(lead.accountManager, userEmail, users) ||
+    identityMatchesUser(lead.salesPerson, userEmail, users) ||
+    identityMatchesUser(lead.createdBy, userEmail, users) ||
+    safeFollowUps.some(fu => identityMatchesUser(fu.assignedTo, userEmail, users))
   );
 };
 
@@ -73,7 +74,8 @@ export const buildNotifications = ({
   isAdmin,
   leads,
   meetingCheckInRecords,
-  preferences
+  preferences,
+  users = [],
 }: BuildNotificationParams): CRMNotification[] => {
   if (!currentUser) return [];
 
@@ -93,7 +95,7 @@ export const buildNotifications = ({
 
   let newLeadCount = 0;
   leads
-    .filter((lead) => isLeadOwnedByUser(lead, currentUser, isAdmin))
+    .filter((lead) => isLeadOwnedByUser(lead, currentUser, isAdmin, users))
     .forEach((lead) => {
       const createdAt = lead.createdAt || (lead as any).created_at;
       if (newLeadCount < maxNewLeadNotifications && createdAt) {
@@ -109,9 +111,9 @@ export const buildNotifications = ({
             id: notificationId,
             category: 'other',
             title: 'New lead',
-            description: lead.createdBy === currentUser
+            description: identityMatchesUser(lead.createdBy, currentUser, users)
               ? `You added ${lead.agencyName}`
-              : `${lead.agencyName}${lead.accountManager === currentUser || lead.salesPerson === currentUser ? ' (assigned to you)' : ''}`,
+              : `${lead.agencyName}${identityMatchesUser(lead.accountManager, currentUser, users) || identityMatchesUser(lead.salesPerson, currentUser, users) ? ' (assigned to you)' : ''}`,
             timestamp: createdIso,
             scheduledAt: createdIso,
             leadId: lead.id,
@@ -126,9 +128,9 @@ export const buildNotifications = ({
       const safeFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
 
       const leadOwnedByUser =
-        lead.accountManager === currentUser ||
-        lead.salesPerson === currentUser ||
-        lead.createdBy === currentUser;
+        identityMatchesUser(lead.accountManager, currentUser, users) ||
+        identityMatchesUser(lead.salesPerson, currentUser, users) ||
+        identityMatchesUser(lead.createdBy, currentUser, users);
 
       safeFollowUps.forEach((followUp: any) => {
         const assignedTo = followUp.assignedTo || lead.accountManager;
@@ -136,8 +138,8 @@ export const buildNotifications = ({
         // Admin sees every follow-up, including unassigned leads / missing assignees
         const isAssignedToUser =
           isAdmin ||
-          assignedTo === currentUser ||
-          createdBy === currentUser ||
+          identityMatchesUser(assignedTo, currentUser, users) ||
+          identityMatchesUser(createdBy, currentUser, users) ||
           leadOwnedByUser;
 
         // Planned: upcoming/overdue follow-ups (show if assigned to user, or if user owns the lead)

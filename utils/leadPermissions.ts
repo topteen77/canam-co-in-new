@@ -4,7 +4,49 @@ export function emailsMatch(a?: string | null, b?: string | null): boolean {
   return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
-type UserLike = { email?: string; name?: string; role?: string };
+export type UserLike = { email?: string; name?: string; role?: string; status?: string };
+
+function normIdentity(value?: string | null): string {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** Stored owner fields are sometimes a JSON user blob instead of a plain email. */
+function unwrapStoredIdentity(value?: string | null): string {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('{') && raw.includes('"email"')) {
+    try {
+      const parsed = JSON.parse(raw);
+      const email = String(parsed?.email || '').trim();
+      if (email) return email;
+      const name = String(parsed?.name || '').trim();
+      if (name) return name;
+    } catch {
+      const emailMatch = raw.match(/"email"\s*:\s*"([^"]+)"/);
+      if (emailMatch) return emailMatch[1];
+    }
+  }
+  return raw;
+}
+
+function isActiveUser(user?: UserLike | null): boolean {
+  const status = normIdentity(user?.status || 'active');
+  return status === 'active' || status === 'approved' || status === '';
+}
+
+/**
+ * Same person can have two active logins (same display name and role).
+ * Example: Nakul Kathota is both iapplyam2b2b@gmail.com and nakul.kathota@gmail.com.
+ */
+function isSameActivePerson(a?: UserLike | null, b?: UserLike | null): boolean {
+  if (!a || !b) return false;
+  if (!isActiveUser(a) || !isActiveUser(b)) return false;
+  const nameA = normIdentity(a.name);
+  const nameB = normIdentity(b.name);
+  const roleA = normIdentity(a.role);
+  const roleB = normIdentity(b.role);
+  return !!nameA && nameA === nameB && !!roleA && roleA === roleB;
+}
 
 /** Resolve lead.accountManager (email or display name) to a user email for dropdowns. */
 export function resolveAccountManagerEmail(
@@ -33,21 +75,47 @@ export function resolveAccountManagerEmail(
   return raw.includes('@') ? raw : raw;
 }
 
+/**
+ * True when a stored email, display name, or duplicate login belongs to this user.
+ * Duplicate logins match only when both accounts are active and share name + role.
+ */
+export function identityMatchesUser(
+  stored: string | null | undefined,
+  userEmail?: string | null,
+  users: UserLike[] = []
+): boolean {
+  const value = unwrapStoredIdentity(stored);
+  const email = String(userEmail || '').trim();
+  if (!value || !email) return false;
+  if (emailsMatch(value, email)) return true;
+
+  const list = Array.isArray(users) ? users : [];
+  if (!list.length) return false;
+
+  const resolved = resolveAccountManagerEmail(value, list);
+  if (emailsMatch(resolved, email)) return true;
+
+  const me = list.find((user) => emailsMatch(user.email, email));
+  const them = list.find((user) => emailsMatch(user.email, value) || emailsMatch(user.email, resolved));
+  return isSameActivePerson(me, them);
+}
+
 export function isLeadAccountManager(
   lead: Pick<Lead, 'accountManager'> | null | undefined,
-  userEmail?: string | null
+  userEmail?: string | null,
+  users: UserLike[] = []
 ): boolean {
   if (!lead || !userEmail) return false;
-  return emailsMatch(lead.accountManager, userEmail);
+  return identityMatchesUser(lead.accountManager, userEmail, users);
 }
 
 /** Admin can always edit/assign. Everyone else only if they are the current account manager. */
 export function canMutateLead(
   lead: Pick<Lead, 'accountManager'> | null | undefined,
-  opts: { currentUser?: string | null; isAdmin?: boolean }
+  opts: { currentUser?: string | null; isAdmin?: boolean; users?: UserLike[] }
 ): boolean {
   if (opts.isAdmin) return true;
-  return isLeadAccountManager(lead, opts.currentUser);
+  return isLeadAccountManager(lead, opts.currentUser, opts.users);
 }
 
 export function isLeadCreator(

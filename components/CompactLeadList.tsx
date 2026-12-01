@@ -371,6 +371,18 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
     return emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
   };
 
+  const formatAccountManager = (stored?: string): string => {
+    const raw = String(stored || '').trim();
+    if (!raw) return '';
+    const name = getUserDisplayNameLocal(raw);
+    const matched = (availableUsers || []).find(
+      (user) => user.email && user.email.toLowerCase() === raw.toLowerCase()
+    );
+    const email = String(matched?.email || (raw.includes('@') ? raw : '')).trim();
+    if (!email || email.toLowerCase() === name.toLowerCase()) return name;
+    return `${name} (${email})`;
+  };
+
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
   const [showContactPopup, setShowContactPopup] = useState(false);
   const [selectedLeadContacts, setSelectedLeadContacts] = useState<Lead | null>(null);
@@ -448,8 +460,8 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
 
     const ordered = sortConfig ? [...leads].sort(compare) : leads;
     if (isAdmin || !currentUser) return ordered;
-    return partitionLeadsByOwnership(ordered, { currentUser, isAdmin }).grouped;
-  }, [leads, sortConfig, isAdmin, currentUser]);
+    return partitionLeadsByOwnership(ordered, { currentUser, isAdmin, users: availableUsers }).grouped;
+  }, [leads, sortConfig, isAdmin, currentUser, availableUsers]);
 
   const handleSort = (key: string) => {
     setSortConfig(prev => ({
@@ -533,7 +545,7 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
           </div>
           <span className="text-xs sm:text-sm text-slate-600">
             {leads.length} leads • {selectedLeads.length} selected
-            {!isAdmin && currentUser && sortedLeads.some(l => getLeadRelation(l, { currentUser, isAdmin }) !== 'mine') && (
+            {!isAdmin && currentUser && sortedLeads.some(l => getLeadRelation(l, { currentUser, isAdmin, users: availableUsers }) !== 'mine') && (
               <span className="ml-2 text-slate-500 font-medium">
                 · blue = created by you · amber = not connected
               </span>
@@ -629,12 +641,12 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                 const safeContacts = Array.isArray(lead.contacts) ? lead.contacts : [];
                 const safeFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
                 const firstContact = safeContacts[0] || {};
-                const relation = getLeadRelation(lead, { currentUser, isAdmin });
-                const prevRelation = index > 0 ? getLeadRelation(sortedLeads[index - 1], { currentUser, isAdmin }) : null;
-                const relationsOnPage = new Set(sortedLeads.map(l => getLeadRelation(l, { currentUser, isAdmin })));
+                const relation = getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers });
+                const prevRelation = index > 0 ? getLeadRelation(sortedLeads[index - 1], { currentUser, isAdmin, users: availableUsers }) : null;
+                const relationsOnPage = new Set(sortedLeads.map(l => getLeadRelation(l, { currentUser, isAdmin, users: availableUsers })));
                 const showGrouping = !isAdmin && !!currentUser && (relationsOnPage.has('createdByMe') || relationsOnPage.has('unrelated'));
                 const showHeader = showGrouping && relation !== prevRelation;
-                const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin });
+                const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin, users: availableUsers });
                 const headerClass =
                   relation === 'mine'
                     ? 'bg-emerald-50 text-emerald-800'
@@ -713,7 +725,7 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                         )}
                         
                         {column.id === 'agencyName' && (
-                          <div className="min-w-0 truncate" title={lead.agencyName}>
+                          <div className="min-w-0" title={lead.agencyName}>
                             <div className="font-medium text-slate-900 text-xs flex items-center gap-1 min-w-0">
                               <span className="truncate min-w-0">{lead.agencyName}</span>
                               {(() => {
@@ -740,8 +752,11 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                             </div>
                             <div className="text-xs text-slate-500 mt-0.5">
                               {lead.accountManager && (
-                                <span className="inline-block mr-2 px-1.5 py-0.5 bg-orange-100 text-orange-800 rounded-full text-xs font-medium">
-                                  AM: {getUserDisplayNameLocal(lead.accountManager)}
+                                <span
+                                  className="inline-block mr-2 mb-0.5 max-w-full px-1.5 py-0.5 bg-orange-100 text-orange-800 rounded-md text-[11px] font-medium whitespace-normal break-all"
+                                  title={`AM: ${formatAccountManager(lead.accountManager)}`}
+                                >
+                                  AM: {formatAccountManager(lead.accountManager)}
                                 </span>
                               )}
                               {relationBadge && (
@@ -1110,7 +1125,7 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                             >
                               👁️
                             </button>
-                            {isAdmin && canMutateLead(lead, { currentUser, isAdmin }) && availableUsers.length > 0 && (
+                            {isAdmin && canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }) && availableUsers.length > 0 && (
                               <button
                                 onClick={() => {
                           const accountManagerOptions = availableUsers
@@ -1201,12 +1216,12 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
              const safeContacts = Array.isArray(lead.contacts) ? lead.contacts : [];
              const safeFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
              const firstContact = safeContacts[0] || {};
-             const relation = getLeadRelation(lead, { currentUser, isAdmin });
-             const prevRelation = index > 0 ? getLeadRelation(sortedLeads[index - 1], { currentUser, isAdmin }) : null;
-             const relationsOnPage = new Set(sortedLeads.map(l => getLeadRelation(l, { currentUser, isAdmin })));
+             const relation = getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers });
+             const prevRelation = index > 0 ? getLeadRelation(sortedLeads[index - 1], { currentUser, isAdmin, users: availableUsers }) : null;
+             const relationsOnPage = new Set(sortedLeads.map(l => getLeadRelation(l, { currentUser, isAdmin, users: availableUsers })));
              const showGrouping = !isAdmin && !!currentUser && (relationsOnPage.has('createdByMe') || relationsOnPage.has('unrelated'));
              const showHeader = showGrouping && relation !== prevRelation;
-             const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin });
+             const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin, users: availableUsers });
              const headerClass =
                relation === 'mine'
                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -1258,8 +1273,11 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                     </div>
                     {lead.accountManager && (
                       <div className="text-sm text-slate-600">
-                        <span className="inline-block px-2 py-1 bg-orange-100 text-orange-800 rounded-full text-xs font-medium">
-                          AM: {getUserDisplayNameLocal(lead.accountManager)}
+                        <span
+                          className="inline-block max-w-full px-2 py-1 bg-orange-100 text-orange-800 rounded-md text-xs font-medium whitespace-normal break-all"
+                          title={`AM: ${formatAccountManager(lead.accountManager)}`}
+                        >
+                          AM: {formatAccountManager(lead.accountManager)}
                         </span>
                       </div>
                     )}
@@ -1685,10 +1703,10 @@ Iapply.io`;
           onCategoryScoreChange={(category, value) => {
             setCategoryScores((prev) => ({ ...prev, [category]: value }));
           }}
-          applyDisabled={!canMutateLead(selectedLeadForIcp, { currentUser, isAdmin })}
+          applyDisabled={!canMutateLead(selectedLeadForIcp, { currentUser, isAdmin, users: availableUsers })}
           onApply={async (score) => {
             const nextScore = clampIcpScore(score);
-            if (!canMutateLead(selectedLeadForIcp, { currentUser, isAdmin })) {
+            if (!canMutateLead(selectedLeadForIcp, { currentUser, isAdmin, users: availableUsers })) {
                         alert('You can view this lead but only the current Account Manager can edit it.');
                         return;
                       }

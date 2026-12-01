@@ -182,5 +182,19 @@ assert('unrelated group for Moga search', groupedMoga.unrelatedLeads.map(l => l.
 assert('created-by-me relation', getLeadRelation(leads.find(l => l.id === 'other-moga'), { currentUser: AM }), 'createdByMe');
 assert('unrelated relation', getLeadRelation(leads.find(l => l.id === 'other-moga-blank-country'), { currentUser: AM }), 'unrelated');
 
+const NAKUL_LOGIN = 'iapplyam2b2b@gmail.com';
+const NAKUL_UNUSED = 'nakul.kathota@gmail.com';
+const nakulUsers = [
+  { email: NAKUL_LOGIN, name: 'Nakul Kathota', role: 'Account Manager', status: 'Active' },
+  { email: NAKUL_UNUSED, name: 'Nakul Kathota', role: 'Account Manager', status: 'Active' },
+  { email: 'pranjal.design123@gmail.com', name: 'Pranjal', role: 'Account Manager', status: 'Active' },
+  { email: 'manchandapranjal01@gmail.com', name: 'Pranjal', role: 'Admin', status: 'Inactive' },
+];
+const sahjanand = { id: 'sahjanand', accountManager: NAKUL_UNUSED, followUps: [{ assignedTo: NAKUL_UNUSED }] };
+assert('Nakul login can edit a lead assigned to his other active account', canMutateLead(sahjanand, { currentUser: NAKUL_LOGIN, users: nakulUsers }), true);
+assert('without the user list the other Nakul email still cannot edit', canMutateLead(sahjanand, { currentUser: NAKUL_LOGIN }), false);
+assert('same name with a different role cannot edit', canMutateLead({ accountManager: 'manchandapranjal01@gmail.com' }, { currentUser: 'pranjal.design123@gmail.com', users: nakulUsers }), false);
+assert('duplicate login is included in assigned leads', getAssignedLeads([sahjanand], { currentUser: NAKUL_LOGIN, users: nakulUsers }).map(l => l.id), ['sahjanand']);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

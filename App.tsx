@@ -259,8 +259,8 @@ const App: React.FC = () => {
   const { alerts: meetingAlerts } = useAdminMeetingAlerts(isAdmin);
   
   const displayedLeads = useMemo(
-    () => getAssignedLeads(leads, { isAdmin, currentUser }),
-    [leads, isAdmin, currentUser]
+    () => getAssignedLeads(leads, { isAdmin, currentUser, users: availableUsers }),
+    [leads, isAdmin, currentUser, availableUsers]
   );
 
   /** Pipeline = same layout as Leads but only leads with status "In Pipeline" */
@@ -284,7 +284,8 @@ const App: React.FC = () => {
           isAdmin,
           leads,
           meetingCheckInRecords: meetingCheckIns,
-          preferences: notificationPreferences
+          preferences: notificationPreferences,
+          users: availableUsers,
       });
       if (!isAdmin) return base;
       const cutoff = Date.now() - 12 * 60 * 60 * 1000;
@@ -319,7 +320,7 @@ const App: React.FC = () => {
               };
           });
       return [...desk, ...base].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [leads, meetingCheckIns, currentUser, isAdmin, notificationPreferences, meetingAlerts]);
+  }, [leads, meetingCheckIns, currentUser, isAdmin, availableUsers, notificationPreferences, meetingAlerts]);
 
   const visibleNotifications = useMemo(
     () => activeNotifications.filter((n) => !dismissedNotificationIds.has(n.id)),
@@ -470,13 +471,13 @@ const App: React.FC = () => {
   /** Update lead locally after the write so the UI does not wait on GET /leads/all. */
   const handleUpdateLead = useCallback(async (id: string, data: Partial<Lead>) => {
       const existing = findLeadById(id);
-      if (existing && !canMutateLead(existing, { currentUser, isAdmin })) {
+      if (existing && !canMutateLead(existing, { currentUser, isAdmin, users: availableUsers })) {
           return;
       }
       await updateLead(id, { ...data, changedBy: currentUser || undefined } as Partial<Lead> & { changedBy?: string });
       applyLeadUpdate(id, (lead) => mergeLeadFields(lead, data));
       refreshLeadInBackground(id);
-  }, [findLeadById, currentUser, isAdmin, applyLeadUpdate, refreshLeadInBackground]);
+  }, [findLeadById, currentUser, isAdmin, availableUsers, applyLeadUpdate, refreshLeadInBackground]);
 
   const handleScheduledMeetingCompleted = useCallback(async (result: {
     followUpId: string;
@@ -529,19 +530,19 @@ const App: React.FC = () => {
 
   const handleAddFollowUp = useCallback(async (id: string, f: Omit<FollowUp, 'id'> & { id?: string }) => {
       const existing = findLeadById(id);
-      if (existing && !canMutateLead(existing, { currentUser, isAdmin })) {
+      if (existing && !canMutateLead(existing, { currentUser, isAdmin, users: availableUsers })) {
           return;
       }
       const followUp = { ...f, id: f.id || Date.now().toString() };
       await appendFollowUp(id, followUp);
       applyLeadUpdate(id, (lead) => appendLeadFollowUp(lead, followUp));
       refreshLeadInBackground(id);
-  }, [findLeadById, currentUser, isAdmin, applyLeadUpdate, refreshLeadInBackground]);
+  }, [findLeadById, currentUser, isAdmin, availableUsers, applyLeadUpdate, refreshLeadInBackground]);
 
   const handleUpdateFollowUp = useCallback(async (leadId: string, followUpId: string, updates: Partial<FollowUp>) => {
       const existing = findLeadById(leadId);
       if (!existing) return;
-      if (!canMutateLead(existing, { currentUser, isAdmin })) return;
+      if (!canMutateLead(existing, { currentUser, isAdmin, users: availableUsers })) return;
       const followUps = (Array.isArray(existing.followUps) ? existing.followUps : []).map((followUp) => {
         if (followUp.id !== followUpId) return followUp;
         const next: FollowUp = {
@@ -559,7 +560,7 @@ const App: React.FC = () => {
         return next;
       });
       await handleUpdateLead(leadId, { followUps });
-  }, [findLeadById, currentUser, isAdmin, handleUpdateLead]);
+  }, [findLeadById, currentUser, isAdmin, availableUsers, handleUpdateLead]);
 
   const handleAddMeeting = useCallback(async (leadId: string, meetingDetails: {
     date: string;

@@ -148,6 +148,19 @@ const getUserDisplayName = (email: string | null | undefined, availableUsers: Ar
   return emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
 };
 
+function formatNameWithEmail(
+  stored: string | null | undefined,
+  users: Array<{ id: string; name: string; email: string; role: string }> = []
+): string {
+  const raw = String(stored || '').trim();
+  if (!raw) return 'N/A';
+  const name = getUserDisplayName(raw, users);
+  const matched = users.find((user) => user.email && user.email.toLowerCase() === raw.toLowerCase());
+  const email = String(matched?.email || (raw.includes('@') ? raw : '')).trim();
+  if (!email || email.toLowerCase() === name.toLowerCase()) return name;
+  return `${name} (${email})`;
+}
+
 // Helper function to check if a follow-up is missed (planned with past date)
 const isMissedFollowUp = (followUp: any): boolean => {
   if (followUp.status !== 'Planned') return false;
@@ -198,8 +211,8 @@ const LeadCard: React.FC<{
   };
   const onboardingDateStr = formatOnboardingDate(lead.onboardingDate);
 
-  const relation = getLeadRelation(lead, { currentUser, isAdmin });
-  const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin });
+  const relation = getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers });
+  const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin, users: availableUsers });
   const contactName = (firstContact.name || '').trim();
   const upcomingFollowUps = safeFollowUps
     .filter((fu) => fu.status === 'Planned' || fu.status === 'Pending')
@@ -329,7 +342,7 @@ const LeadCard: React.FC<{
             <div className="flex items-baseline gap-2">
               <dt className="lead-fact-label">AM</dt>
               <dd className="min-w-0 text-[13px] text-slate-700 break-words">
-                {getUserDisplayName(lead.accountManager, availableUsers || [])}
+                {formatNameWithEmail(lead.accountManager, availableUsers || [])}
               </dd>
             </div>
           )}
@@ -506,7 +519,7 @@ Iapply.io`;
       </div>
     )}
     
-    {isAdmin && canMutateLead(lead, { currentUser, isAdmin }) && availableUsers && availableUsers.length > 0 && (
+    {isAdmin && canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }) && availableUsers && availableUsers.length > 0 && (
         <div className="mt-2 flex gap-2 items-center">
           <button 
             onClick={(e) => {
@@ -608,10 +621,10 @@ Iapply.io`;
           onCategoryScoreChange={(category, value) => {
             setCategoryScores((prev) => ({ ...prev, [category]: value }));
           }}
-          applyDisabled={!canMutateLead(lead, { currentUser, isAdmin })}
+          applyDisabled={!canMutateLead(lead, { currentUser, isAdmin, users: availableUsers })}
           onApply={async (score) => {
             const nextScore = clampIcpScore(score);
-            if (!canMutateLead(lead, { currentUser, isAdmin })) {
+            if (!canMutateLead(lead, { currentUser, isAdmin, users: availableUsers })) {
               alert('You can view this lead but only the current Account Manager can edit it.');
               return;
             }
@@ -678,9 +691,9 @@ const MobileCardsView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLea
       {/* Vertical Grid Container */}
       <div className="grid grid-cols-1 gap-3 sm:gap-4 mobile-cards-container box-border">
         {leads.map((lead, index) => {
-          const relation = getLeadRelation(lead, { currentUser, isAdmin });
-          const prevRelation = index > 0 ? getLeadRelation(leads[index - 1], { currentUser, isAdmin }) : null;
-          const relationsOnPage = new Set(leads.map(l => getLeadRelation(l, { currentUser, isAdmin })));
+          const relation = getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers });
+          const prevRelation = index > 0 ? getLeadRelation(leads[index - 1], { currentUser, isAdmin, users: availableUsers }) : null;
+          const relationsOnPage = new Set(leads.map(l => getLeadRelation(l, { currentUser, isAdmin, users: availableUsers })));
           const showGrouping = !isAdmin && !!currentUser && (relationsOnPage.has('createdByMe') || relationsOnPage.has('unrelated'));
           const showHeader = showGrouping && relation !== prevRelation;
           const headerClass =
@@ -930,9 +943,9 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
 
                             return (
                                 <tr key={lead.id} className={`transition-colors border-l-4 ${
-                                  getLeadRelation(lead, { currentUser, isAdmin }) === 'mine'
+                                  getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers }) === 'mine'
                                     ? 'hover:bg-slate-50 border-l-transparent'
-                                    : getLeadRelation(lead, { currentUser, isAdmin }) === 'createdByMe'
+                                    : getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers }) === 'createdByMe'
                                       ? 'bg-sky-50 hover:bg-sky-100 border-l-sky-500'
                                       : 'bg-amber-50 hover:bg-amber-100 border-l-amber-500'
                                 }`}>
@@ -1014,7 +1027,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
                                         <div>
-                                          <div>AM: {lead.accountManager ? getUserDisplayName(lead.accountManager, availableUsers || []) : 'N/A'}</div>
+                                          <div className="break-all">AM: {lead.accountManager ? formatNameWithEmail(lead.accountManager, availableUsers || []) : 'N/A'}</div>
                                           {lead.salesPerson && <div className="text-xs text-slate-400">Sales: {getUserDisplayName(lead.salesPerson, availableUsers || [])}</div>}
                                         </div>
                                     </td>
@@ -1057,7 +1070,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                         <div className="flex items-center gap-2">
                                         <button onClick={() => onSelectLead(lead)} className="text-indigo-600 hover:text-indigo-900">View</button>
-                                            {isAdmin && canMutateLead(lead, { currentUser, isAdmin }) && availableUsers && availableUsers.length > 0 && (
+                                            {isAdmin && canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }) && availableUsers && availableUsers.length > 0 && (
                                                 <button 
                                                     onClick={() => {
                                                         // Create a simple assignment dialog
@@ -1351,6 +1364,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
   const { ownLeads, createdByMeLeads, unrelatedLeads, grouped: groupedFilteredLeads } = partitionLeadsByOwnership(matchedLeads, {
     currentUser: props.currentUser,
     isAdmin: props.isAdmin,
+    users: props.availableUsers,
   });
   const filteredLeads = groupedFilteredLeads;
 
