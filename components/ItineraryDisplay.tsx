@@ -8,6 +8,15 @@ import { isActiveMeetingRecord, meetingBelongsToUser, userHasActiveMeeting } fro
 import { readScheduledFollowUpId, stripScheduledFollowUpId, type ScheduledMeetingStart } from '../utils/scheduledMeeting';
 import { MEETING_PLACE_OPTIONS, MEETING_TYPE_OPTIONS } from '../utils/meetingPlanOptions';
 import { canStartScheduledMeeting } from '../shared/meetingCheckInIdentity.js';
+import { findLeadForMeeting, MeetingLeadFacts } from './MeetingLeadFacts';
+import { LEAD_FOCUS } from '../utils/leadFocus';
+import {
+  findTeamMeetingClash,
+  formatSlotClashMessage,
+  isManagementMeetingType,
+  meetingDurationMinutes,
+} from '../utils/managementMeetingClash';
+import { invitedTeamEmails, isTeamCalendarLead } from '../utils/teamCalendar';
 
 type MeetingItem = FollowUp & {
   leadId: string;
@@ -30,6 +39,8 @@ type MeetingThread = {
 
 interface MeetingPlannerProps {
   leads: Lead[];
+  /** Full lead list so Meeting with management clashes are seen across the sales team. */
+  catalogLeads?: Lead[];
   meetingCheckInRecords?: MeetingCheckInRecord[];
   availableUsers?: Array<{ id?: string; name?: string; email?: string; role?: string }>;
   currentUser?: string | null;
@@ -43,6 +54,8 @@ interface MeetingPlannerProps {
   onUpdateLead: (lead: Lead) => void;
   onPlanNewMeeting: () => void;
   onStartScheduledMeeting?: (meeting: ScheduledMeetingStart) => void;
+  /** Open lead details (e.g. follow-ups tab) from meeting card facts. */
+  onSelectLead?: (lead: Lead, focusToken?: string) => void;
 }
 
 const OUTCOME_OPTIONS: Array<{ value: MeetingOutcomeValue; label: string }> = [
@@ -272,6 +285,7 @@ function toLocalDateTimeValue(iso: string): string {
 
 export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
   leads,
+  catalogLeads,
   meetingCheckInRecords = [],
   availableUsers = [],
   currentUser = null,
@@ -284,7 +298,9 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
   onUpdateLead,
   onPlanNewMeeting,
   onStartScheduledMeeting,
+  onSelectLead,
 }) => {
+  const clashLeads = Array.isArray(catalogLeads) ? catalogLeads : leads;
   const allMeetings = useMemo((): MeetingItem[] => {
     const fromLeads: MeetingItem[] = Array.isArray(leads)
       ? leads.flatMap((lead) => {
@@ -602,6 +618,23 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
         return;
       }
     }
+    if (isManagementMeetingType(editMeetingType)) {
+      const clash = findTeamMeetingClash(
+        clashLeads,
+        {
+          startIso: new Date(editDate).toISOString(),
+          durationMinutes: meetingDurationMinutes(editNotes),
+          notes: editNotes,
+          ignore: { leadId: editingMeeting.leadId, followUpId: editingMeeting.id },
+        },
+        invitedTeamEmails(editingMeeting, availableUsers),
+        availableUsers
+      );
+      if (clash) {
+        alert(formatSlotClashMessage(clash, getUserDisplayName(clash.personEmail || clash.scheduledBy, availableUsers)));
+        return;
+      }
+    }
     try {
       setEditSaving(true);
       const nextDate = new Date(editDate).toISOString();
@@ -675,6 +708,22 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
     if (!lead) {
       alert('Lead not found for this meeting.');
       return;
+    }
+    if (shouldReschedule && isManagementMeetingType(outcomeMeeting.meetingType)) {
+      const clash = findTeamMeetingClash(
+        clashLeads,
+        {
+          startIso: new Date(outcomeRescheduleDate).toISOString(),
+          notes: outcomeMeeting.notes,
+          ignore: { leadId: outcomeMeeting.leadId, followUpId: outcomeMeeting.id },
+        },
+        invitedTeamEmails(outcomeMeeting, availableUsers),
+        availableUsers
+      );
+      if (clash) {
+        alert(formatSlotClashMessage(clash, getUserDisplayName(clash.personEmail || clash.scheduledBy, availableUsers)));
+        return;
+      }
     }
     try {
       setOutcomeSaving(true);
@@ -789,72 +838,88 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
     const showPlannedActions = meeting.status === 'Planned' && !meeting.isCheckIn && editingMeeting?.id !== meeting.id;
     return (
       <>
-        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
-          <div className="min-w-0">
-            {isPrimary && (
-              <p className="font-semibold text-slate-900 break-words">{meeting.agencyName}</p>
-            )}
-            {isPrevious && (
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-0.5">Previous meeting</p>
-            )}
-            <p className={`text-sm text-slate-600 ${isPrevious ? 'font-medium text-slate-800' : ''}`}>
-              {new Date(meeting.date).toLocaleString([], {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-              })}
-            </p>
-            <p className="text-sm text-slate-500 mt-1 whitespace-pre-wrap">
-              Notes: {meeting.notes || '—'}
-            </p>
-            {(meeting.placeOfMeeting || meeting.meetingType) && (
-              <p className="mt-1 flex flex-wrap gap-1.5">
-                {meeting.meetingType ? (
-                  <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                    {meeting.meetingType}
+        {(() => {
+          const linked = isPrimary ? findLeadForMeeting(leads, meeting.leadId, meeting.agencyName) : null;
+          const teamMeeting = isPrimary ? isTeamCalendarLead(linked) : false;
+          const whenLabel = new Date(meeting.date).toLocaleString([], {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          });
+          return (
+            <>
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  {isPrevious && (
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-0.5">Previous meeting</p>
+                  )}
+                  {isPrimary && (
+                    <p className="text-base font-bold text-slate-900 break-words leading-snug">
+                      {teamMeeting ? 'Meeting with management' : meeting.agencyName}
+                    </p>
+                  )}
+                  <p className={`text-[15px] font-semibold text-indigo-900 ${isPrimary ? 'mt-1' : ''} ${isPrevious && !isPrimary ? 'text-slate-800' : ''}`}>
+                    {whenLabel}
+                  </p>
+                  {(meeting.meetingType || meeting.placeOfMeeting) && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {meeting.meetingType ? (
+                        <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                          {meeting.meetingType}
+                        </span>
+                      ) : null}
+                      {meeting.placeOfMeeting ? (
+                        <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                          {meeting.placeOfMeeting}
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+                <div className="text-left sm:text-right flex-shrink-0">
+                  <span className={`inline-flex px-2.5 py-1 text-xs font-semibold rounded-full ${meetingBadgeClass(meeting)}`}>
+                    {meetingBadgeLabel(meeting)}
                   </span>
-                ) : null}
-                {meeting.placeOfMeeting ? (
-                  <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
-                    {meeting.placeOfMeeting}
-                  </span>
-                ) : null}
-              </p>
-            )}
-            <p className="text-xs text-slate-500 mt-1">
-              Meeting created:{' '}
-              <span className="font-medium text-slate-700">
-                {meeting.createdAt
-                  ? new Date(meeting.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-                  : '—'}
-              </span>
-            </p>
-            {meeting.backfilledByScript && (
-              <p className="mt-1 inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                Backfilled by system script
-                {Array.isArray(meeting.backfilledFields) && meeting.backfilledFields.length > 0
-                  ? ` (${meeting.backfilledFields.join(', ')})`
-                  : ''}
-              </p>
-            )}
-          </div>
-          <div className="text-left sm:text-right flex-shrink-0">
-            <span className={`px-2 py-1 text-xs font-medium rounded-full ${meetingBadgeClass(meeting)}`}>
-              {meetingBadgeLabel(meeting)}
-            </span>
-          </div>
-        </div>
+                </div>
+              </div>
+
+              {isPrimary && !teamMeeting ? (
+                <MeetingLeadFacts
+                  lead={linked}
+                  meetingNotes={meeting.notes}
+                  onOpenFollowUps={
+                    onSelectLead
+                      ? (lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)
+                      : undefined
+                  }
+                />
+              ) : null}
+
+              {meeting.backfilledByScript && (
+                <p className="mt-1 inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                  Backfilled by system script
+                  {Array.isArray(meeting.backfilledFields) && meeting.backfilledFields.length > 0
+                    ? ` (${meeting.backfilledFields.join(', ')})`
+                    : ''}
+                </p>
+              )}
+            </>
+          );
+        })()}
 
         {showPlannedActions && isPrimary && (
-          <div className="mt-3 space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 min-h-[44px]">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Scheduled by</p>
-                <p className="text-sm font-medium text-slate-800 truncate">{meeting.creatorLabel || '—'}</p>
+          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+            <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_auto] gap-px bg-slate-200">
+              <div className="bg-amber-50 px-3 py-2.5 min-h-[52px]">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700/80">Scheduled by</p>
+                <p className="mt-0.5 text-sm font-bold text-amber-950 truncate">{meeting.creatorLabel || '—'}</p>
               </div>
               {meeting.placeOfMeeting === 'In Person' || (!meeting.meetingLink?.trim() && meeting.placeOfMeeting !== 'Online') ? (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 min-h-[44px]">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Place</p>
-                  <p className="text-sm font-medium text-slate-800 truncate">
+                <div className="bg-white px-3 py-2.5 min-h-[52px]">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Place</p>
+                  <p className="mt-0.5 text-sm font-semibold text-slate-900 truncate">
                     {meeting.placeOfMeeting || 'In Person'}
                   </p>
                 </div>
@@ -863,11 +928,11 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                   type="button"
                   onClick={() => meeting.meetingLink?.trim() && openMeetingLink(meeting.meetingLink)}
                   disabled={!meeting.meetingLink?.trim()}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 min-h-[44px] text-left disabled:opacity-70"
+                  className="bg-white px-3 py-2.5 min-h-[52px] text-left disabled:opacity-70 hover:bg-indigo-50/40"
                   title={meeting.meetingLink || 'No meeting link'}
                 >
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Meeting URL</p>
-                  <p className="text-sm font-medium text-indigo-700 truncate">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Meeting URL</p>
+                  <p className="mt-0.5 text-sm font-semibold text-indigo-700 truncate">
                     {meeting.meetingLink?.trim() ? meetingLinkLabel(meeting.meetingLink) : 'No link added'}
                   </p>
                 </button>
@@ -896,18 +961,26 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                     onClick={() => startScheduledMeeting(meeting)}
                     disabled={disabled}
                     title={title}
-                    className="rounded-lg min-h-[44px] px-3 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="min-h-[52px] px-4 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed sm:min-w-[9.5rem]"
                   >
                     {label}
                   </button>
                 );
               })()}
             </div>
-            <div className="flex flex-col sm:flex-row gap-2 sm:justify-end">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3 py-2 bg-white border-t border-slate-200">
+              <p className="text-[11px] text-slate-500">
+                Created{' '}
+                <span className="font-medium text-slate-600">
+                  {meeting.createdAt
+                    ? new Date(meeting.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+                    : '—'}
+                </span>
+              </p>
               <button
                 type="button"
                 onClick={() => beginEditMeeting(meeting)}
-                className="min-h-[44px] px-3 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100"
+                className="min-h-[40px] px-3 py-1.5 text-sm font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100"
               >
                 Edit / Reschedule
               </button>
@@ -963,6 +1036,30 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                 className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
                 required
               />
+              {isManagementMeetingType(editMeetingType) && editDate ? (() => {
+                const clash = findTeamMeetingClash(
+                  clashLeads,
+                  {
+                    startIso: new Date(editDate).toISOString(),
+                    notes: editNotes,
+                    ignore: { leadId: meeting.leadId, followUpId: meeting.id },
+                  },
+                  invitedTeamEmails(meeting, availableUsers),
+                  availableUsers
+                );
+                if (!clash) {
+                  return (
+                    <p className="mt-1 text-xs text-slate-500">
+                      This time is free of client meetings for the people attending.
+                    </p>
+                  );
+                }
+                return (
+                  <p className="mt-2 whitespace-pre-line rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+                    {formatSlotClashMessage(clash, getUserDisplayName(clash.personEmail || clash.scheduledBy, availableUsers))}
+                  </p>
+                );
+              })() : null}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

@@ -73,6 +73,10 @@ export interface FollowUp {
   placeOfMeeting?: 'Online' | 'In Person';
   /** Planned meeting category (Portal Training, Follow-up, Demo, etc.). */
   meetingType?: string;
+  /** Meeting with management: everyone, or a chosen list. */
+  teamAudience?: 'all' | 'selected';
+  /** Emails invited when teamAudience is selected. For "all", the full team at schedule time. */
+  teamMembers?: string[];
   assignedTo?: string;
   createdBy?: string;
   createdAt?: string;

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 interface CustomDateTimePickerProps {
   value: string; // ISO format or YYYY-MM-DDTHH:mm
@@ -7,6 +8,11 @@ interface CustomDateTimePickerProps {
   min?: string;
   required?: boolean;
   disabled?: boolean;
+  /** Keep the picked date in the calendar until Apply is pressed. */
+  commitOnApply?: boolean;
+  /** When false, a click outside the calendar leaves it open. */
+  closeOnOutsideClick?: boolean;
+  id?: string;
 }
 
 export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
@@ -16,9 +22,14 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
   min,
   required,
   disabled = false,
+  commitOnApply = false,
+  closeOnOutsideClick = true,
+  id,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelStyle, setPanelStyle] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 340 });
 
   // Helper to get local ISO string (YYYY-MM-DDTHH:mm)
   const toLocalISO = (date: Date) => {
@@ -38,7 +49,9 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
   };
 
   const [selectedDate, setSelectedDate] = useState(() => parseValue(value));
+  const [draftDate, setDraftDate] = useState(() => parseValue(value));
   const [viewDate, setViewDate] = useState(() => parseValue(value));
+  const activeDate = commitOnApply ? draftDate : selectedDate;
 
   // Keep internal state in sync with external value, but only if it actually changed
   useEffect(() => {
@@ -49,28 +62,71 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
     }
   }, [value]);
 
-  // Click outside to close
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const place = () => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = Math.min(340, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      const panelHeight = panelRef.current?.offsetHeight || 460;
+      const below = rect.bottom + 8;
+      const top = below + panelHeight > window.innerHeight && rect.top > panelHeight
+        ? Math.max(8, rect.top - panelHeight - 8)
+        : below;
+      setPanelStyle({ top, left, width });
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
   }, [isOpen]);
 
-  // Components for display
-  const hour = selectedDate.getHours();
-  const minute = selectedDate.getMinutes();
+  // Click outside closes only when that behavior is enabled.
+  useEffect(() => {
+    if (!isOpen || !closeOnOutsideClick) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (containerRef.current?.contains(target)) return;
+      if (panelRef.current?.contains(target)) return;
+      setIsOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOpen, closeOnOutsideClick]);
+
+  const hour = activeDate.getHours();
+  const minute = activeDate.getMinutes();
   const isPM = hour >= 12;
   const displayHour = hour % 12 || 12;
 
   const updateSelection = (newDate: Date) => {
+    setDraftDate(newDate);
     setSelectedDate(newDate);
-    onChange(toLocalISO(newDate));
+    if (!commitOnApply) onChange(toLocalISO(newDate));
+  };
+
+  const applySelection = () => {
+    const next = commitOnApply ? draftDate : selectedDate;
+    onChange(toLocalISO(next));
+    setSelectedDate(next);
+    setIsOpen(false);
+  };
+
+  const openPicker = () => {
+    if (disabled) return;
+    if (isOpen) {
+      setIsOpen(false);
+      return;
+    }
+    const next = parseValue(value);
+    setDraftDate(next);
+    setSelectedDate(next);
+    setViewDate(next);
+    setIsOpen(true);
   };
 
   const handleDaySelect = (day: number) => {
@@ -102,7 +158,7 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
     newDate.setSeconds(0, 0);
     updateSelection(newDate);
     setViewDate(newDate);
-    setIsOpen(false);
+    if (!commitOnApply) setIsOpen(false);
   };
 
   // Calendar Generation
@@ -117,7 +173,18 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
   ];
 
   const hoursList = Array.from({ length: 12 }, (_, i) => i + 1);
-  const minutesList = Array.from({ length: 12 }, (_, i) => i * 5);
+  const minutesList = Array.from(new Set([
+    ...Array.from({ length: 12 }, (_, i) => i * 5),
+    minute,
+  ])).sort((a, b) => a - b);
+
+  const formatDisplay = (date: Date) => date.toLocaleString([], {
+    month: '2-digit',
+    day: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
   return (
     <div className="relative w-full" ref={containerRef}>
@@ -127,10 +194,11 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
         </label>
       )}
       <div
-        onClick={() => {
-          if (disabled) return;
-          setIsOpen(!isOpen);
-        }}
+        onClick={openPicker}
+        id={id}
+        role="button"
+        aria-expanded={isOpen}
+        aria-haspopup="dialog"
         className={`w-full px-4 py-2.5 text-sm border-2 border-slate-300 rounded-xl shadow-sm transition-all duration-200 flex items-center justify-between ${
           disabled
             ? 'bg-slate-100 cursor-not-allowed opacity-80'
@@ -140,7 +208,7 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
         <div className="flex items-center gap-2 overflow-hidden">
           <span className="text-slate-500">📅</span>
           <span className="text-slate-800 font-medium">
-            {toLocalISO(selectedDate).replace('T', ' ')}
+            {formatDisplay(parseValue(value))}
           </span>
         </div>
         <svg className={`w-5 h-5 text-slate-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -148,8 +216,15 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
         </svg>
       </div>
 
-      {isOpen && (
-        <div className="absolute z-[100] mt-2 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden w-[340px] animate-in fade-in zoom-in duration-200 origin-top">
+      {isOpen && createPortal(
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-label="Choose date and time"
+          className="fixed z-[200] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+          style={{ top: panelStyle.top, left: panelStyle.left, width: panelStyle.width }}
+          onMouseDown={(event) => event.stopPropagation()}
+        >
           {/* Header / Month Nav */}
           <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
             <button type="button" onClick={() => handleMonthChange(-1)} className="p-2 hover:bg-white rounded-lg transition-colors border border-transparent hover:border-slate-200 shadow-sm">←</button>
@@ -185,9 +260,9 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
               ))}
               {blanks.map(i => <div key={`b-${i}`} />)}
               {days.map(d => {
-                const isSelected = selectedDate.getDate() === d &&
-                  selectedDate.getMonth() === viewDate.getMonth() &&
-                  selectedDate.getFullYear() === viewDate.getFullYear();
+                const isSelected = activeDate.getDate() === d &&
+                  activeDate.getMonth() === viewDate.getMonth() &&
+                  activeDate.getFullYear() === viewDate.getFullYear();
                 
                 return (
                   <button
@@ -221,7 +296,7 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
               <div className="flex-1">
                 <div className="text-[10px] uppercase font-bold text-slate-400 mb-1">Min</div>
                 <select
-                  value={Math.floor(minute / 5) * 5}
+                  value={minute}
                   onChange={(e) => handleTimeChange(hour, Number(e.target.value), isPM)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-sm font-bold text-slate-700 focus:border-indigo-500 outline-none"
                 >
@@ -253,13 +328,14 @@ export const CustomDateTimePicker: React.FC<CustomDateTimePickerProps> = ({
             {/* Done Button */}
             <button
               type="button"
-              onClick={() => setIsOpen(false)}
+              onClick={applySelection}
               className="w-full mt-4 py-2.5 bg-indigo-600 text-white text-xs font-bold uppercase rounded-xl shadow-lg hover:bg-indigo-700 transition-all active:scale-95"
             >
-              Done
+              {commitOnApply ? 'Apply' : 'Done'}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

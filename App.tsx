@@ -27,6 +27,12 @@ import {
   getActiveMeetingForUser,
 } from './utils/meetingActive';
 import type { ScheduledMeetingStart } from './utils/scheduledMeeting';
+import {
+  findTeamMeetingClash,
+  formatSlotClashMessage,
+  isManagementMeetingType,
+} from './utils/managementMeetingClash';
+import { isTeamCalendarLead, TEAM_CALENDAR_NAME, TEAM_CALENDAR_TAG, teamMemberEmails } from './utils/teamCalendar';
 import type { FollowUp, Lead, AttendanceRecord, MeetingCheckInRecord } from './types';
 import { LEAD_STATUSES, AGENT_CATEGORIES, LEAD_SOURCES, COUNTRY_OPTIONS } from './types';
 
@@ -259,9 +265,17 @@ const App: React.FC = () => {
   const { alerts: meetingAlerts } = useAdminMeetingAlerts(isAdmin);
   
   const displayedLeads = useMemo(
-    () => getAssignedLeads(leads, { isAdmin, currentUser, users: availableUsers }),
+    () => getAssignedLeads(
+      leads.filter((lead) => !isTeamCalendarLead(lead)),
+      { isAdmin, currentUser, users: availableUsers }
+    ),
     [leads, isAdmin, currentUser, availableUsers]
   );
+  const meetingPlannerLeads = useMemo(() => {
+    const base = canViewAllMeetings ? leads : displayedLeads;
+    const extras = leads.filter((lead) => isTeamCalendarLead(lead) && !base.some((row) => sameLeadId(row.id, lead.id)));
+    return extras.length ? [...base, ...extras] : base;
+  }, [leads, displayedLeads, canViewAllMeetings]);
 
   /** Pipeline = same layout as Leads but only leads with status "In Pipeline" */
   const pipelineLeads = useMemo(() =>
@@ -276,7 +290,8 @@ const App: React.FC = () => {
   );
 
   const canViewAllDashboardData = isAdmin; 
-  const leadsForReports = canViewAllDashboardData ? leads : displayedLeads;
+  const leadsForReports = (canViewAllDashboardData ? leads : displayedLeads)
+    .filter((lead) => !isTeamCalendarLead(lead));
 
   const activeNotifications = useMemo(() => {
       const base = buildNotifications({
@@ -471,7 +486,13 @@ const App: React.FC = () => {
   /** Update lead locally after the write so the UI does not wait on GET /leads/all. */
   const handleUpdateLead = useCallback(async (id: string, data: Partial<Lead>) => {
       const existing = findLeadById(id);
-      if (existing && !canMutateLead(existing, { currentUser, isAdmin, users: availableUsers })) {
+      const teamFollowUpEdit = Boolean(
+        existing
+        && currentUser
+        && isTeamCalendarLead(existing)
+        && Object.keys(data).every((key) => key === 'followUps')
+      );
+      if (existing && !teamFollowUpEdit && !canMutateLead(existing, { currentUser, isAdmin, users: availableUsers })) {
           return;
       }
       await updateLead(id, { ...data, changedBy: currentUser || undefined } as Partial<Lead> & { changedBy?: string });
@@ -562,6 +583,32 @@ const App: React.FC = () => {
       await handleUpdateLead(leadId, { followUps });
   }, [findLeadById, currentUser, isAdmin, availableUsers, handleUpdateLead]);
 
+  const ensureTeamCalendarLeadId = useCallback(async () => {
+      const existing = leads.find((lead) => isTeamCalendarLead(lead));
+      if (existing?.id) return String(existing.id);
+      const created = await addLead({
+        agencyName: TEAM_CALENDAR_NAME,
+        status: 'New',
+        agentCategory: 'Beginner',
+        tags: [TEAM_CALENDAR_TAG],
+        contacts: [],
+        followUps: [],
+        remarks: `Internal calendar for team meetings. Hidden from Partner Leads. ${TEAM_CALENDAR_TAG}`,
+        createdBy: currentUser || 'System',
+        leadSource: 'Other',
+      });
+      const rawId = String(created?.id || created?.firebase_id || '').trim();
+      const loaded = rawId ? await getLeadById(rawId) : null;
+      const leadId = String(loaded?.id || rawId).trim();
+      if (!leadId) throw new Error('Could not create the team calendar.');
+      if (loaded) {
+        setLeads((prev) => (
+          prev.some((row) => sameLeadId(row.id, loaded.id)) ? prev : [...prev, loaded]
+        ));
+      }
+      return leadId;
+  }, [leads, currentUser]);
+
   const handleAddMeeting = useCallback(async (leadId: string, meetingDetails: {
     date: string;
     notes?: string;
@@ -572,20 +619,73 @@ const App: React.FC = () => {
     createdBy?: string;
     createdAt?: string;
     assignedTo?: string;
+    teamAudience?: 'all' | 'selected';
+    teamMembers?: string[];
   }) => {
-      const lead = findLeadById(leadId);
-      if (!lead) return;
-      const durationNote = meetingDetails.durationMinutes ? `Duration: ${meetingDetails.durationMinutes} min.\n` : '';
+      const plannedType = String(meetingDetails.meetingType || '').trim();
+      const teamMeeting = isManagementMeetingType(plannedType);
+      const lead = teamMeeting ? null : findLeadById(leadId);
+      if (!teamMeeting && !lead) return false;
+      const durationNote = meetingDetails.durationMinutes ? `Duration: ${meetingDetails.durationMinutes} min.` : '';
       const link = String(meetingDetails.meetingLink || '').trim();
       const place = String(meetingDetails.placeOfMeeting || '').trim();
-      const plannedType = String(meetingDetails.meetingType || '').trim();
-      // Scheduled by = Account Manager (from plan form); Meeting created = always now
-      const scheduledBy = String(meetingDetails.createdBy || meetingDetails.assignedTo || lead.accountManager || currentUser || '').trim();
+      const booker = String(meetingDetails.createdBy || meetingDetails.assignedTo || currentUser || '').trim();
+      if (teamMeeting) {
+        const audience = meetingDetails.teamAudience === 'selected' ? 'selected' : 'all';
+        const members = (audience === 'selected'
+          ? (meetingDetails.teamMembers || [])
+          : teamMemberEmails(availableUsers)
+        ).map((email) => String(email || '').trim()).filter(Boolean);
+        if (!members.length) {
+          alert(audience === 'selected' ? 'Select at least one team member.' : 'No active team members are available to invite.');
+          return false;
+        }
+        const clash = findTeamMeetingClash(
+          leads,
+          { startIso: meetingDetails.date, durationMinutes: meetingDetails.durationMinutes },
+          members,
+          availableUsers
+        );
+        if (clash) {
+          alert(formatSlotClashMessage(clash, utilGetUserDisplayName(clash.personEmail || clash.scheduledBy, availableUsers)));
+          return false;
+        }
+        const calendarId = await ensureTeamCalendarLeadId();
+        const audienceLine = audience === 'all'
+          ? 'For: All team members'
+          : `For: ${members.map((email) => utilGetUserDisplayName(email, availableUsers)).join(', ')}`;
+        const followUp = {
+          id: Date.now().toString(),
+          type: 'Meeting' as const,
+          status: 'Planned' as const,
+          date: meetingDetails.date,
+          notes: [durationNote, audienceLine, meetingDetails.notes || ''].filter(Boolean).join('\n'),
+          meetingLink: link || undefined,
+          placeOfMeeting: place === 'Online' || place === 'In Person' ? place : undefined,
+          meetingType: plannedType,
+          teamAudience: audience,
+          teamMembers: members,
+          createdBy: booker || undefined,
+          assignedTo: booker || undefined,
+          createdAt: new Date().toISOString(),
+        };
+        await appendFollowUp(calendarId, followUp);
+        const updated = await getLeadById(calendarId);
+        if (updated) {
+          setLeads((prev) => (
+            prev.some((row) => sameLeadId(row.id, updated.id))
+              ? prev.map((row) => (sameLeadId(row.id, updated.id) ? updated : row))
+              : [...prev, updated]
+          ));
+        }
+        return true;
+      }
+      const scheduledBy = booker || String(lead?.accountManager || '').trim();
       await handleAddFollowUp(leadId, {
           type: 'Meeting',
           status: 'Planned',
           date: meetingDetails.date,
-          notes: durationNote + (meetingDetails.notes || ''),
+          notes: [durationNote, meetingDetails.notes || ''].filter(Boolean).join('\n'),
           meetingLink: link || undefined,
           placeOfMeeting: place === 'Online' || place === 'In Person' ? place : undefined,
           meetingType: plannedType || undefined,
@@ -593,8 +693,8 @@ const App: React.FC = () => {
           assignedTo: scheduledBy || undefined,
           createdAt: new Date().toISOString(),
       });
-      // PlanMeetingModal shows a short success message, then calls onClose.
-  }, [findLeadById, handleAddFollowUp, currentUser]);
+      return true;
+  }, [findLeadById, handleAddFollowUp, currentUser, leads, availableUsers, ensureTeamCalendarLeadId]);
 
   const handleBulkAddLeads = useCallback(async (newLeads: Array<Partial<Lead>>) => {
     const allResults: Array<{ index: number; agencyName: string; success: boolean; error?: string; isDuplicate?: boolean }> = [];
@@ -1074,7 +1174,7 @@ const App: React.FC = () => {
                             userRole={userRole}
                             selectedLeads={selectedLeads}
                             onToggleLeadSelection={(id) => { if (id === '' || id == null) { setSelectedLeads([]); return; } setSelectedLeads(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
-                            onSelectAllLeads={() => setSelectedLeads(leads.map(l => l.id))}
+                            onSelectAllLeads={() => setSelectedLeads(displayedLeads.map(l => l.id))}
                             onSelectVisibleLeads={(ids) => setSelectedLeads(ids)}
                             onClearSelection={() => setSelectedLeads([])}
                             onBulkDeleteLeads={async (ids) => { for(const id of ids) await deleteLead(id); }}
@@ -1117,7 +1217,7 @@ const App: React.FC = () => {
                                     userRole={userRole}
                                     selectedLeads={selectedLeads}
                                     onToggleLeadSelection={(id) => { if (id === '' || id == null) { setSelectedLeads([]); return; } setSelectedLeads(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); }}
-                                    onSelectAllLeads={() => setSelectedLeads(leads.map(l => l.id))}
+                                    onSelectAllLeads={() => setSelectedLeads(displayedLeads.map(l => l.id))}
                                     onSelectVisibleLeads={(ids) => setSelectedLeads(ids)}
                                     onClearSelection={() => setSelectedLeads([])}
                                     onBulkDeleteLeads={async (ids) => { for(const id of ids) await deleteLead(id); setLeads(await getAllLeads()); }}
@@ -1134,7 +1234,8 @@ const App: React.FC = () => {
                     {view === 'meetings' && (
                         <>
                             <MeetingPlanner
-                              leads={canViewAllMeetings ? leads : displayedLeads}
+                              leads={meetingPlannerLeads}
+                              catalogLeads={leads}
                               meetingCheckInRecords={meetingCheckIns}
                               availableUsers={availableUsers}
                               currentUser={currentUser}
@@ -1147,6 +1248,7 @@ const App: React.FC = () => {
                               onUpdateLead={(lead) => handleUpdateLead(lead.id, { followUps: lead.followUps })}
                               onPlanNewMeeting={() => setPlanMeetingModalOpen(true)}
                               onStartScheduledMeeting={(meeting) => openMeetingCheckIn(meeting)}
+                              onSelectLead={handleViewLead}
                             />
                             <div className="mt-6 sm:mt-10">
                                 <CompletedMeetings
@@ -1156,6 +1258,7 @@ const App: React.FC = () => {
                                   availableUsers={availableUsers}
                                   highlightDate={meetingsSelectedDate}
                                   agentNameFilter={meetingsAgentFilter}
+                                  onSelectLead={handleViewLead}
                                 />
                             </div>
                         </>
@@ -1275,8 +1378,10 @@ const App: React.FC = () => {
         {isPlanMeetingModalOpen && (
             <PlanMeetingModal
                 leads={isAdmin ? leads : displayedLeads}
+                catalogLeads={leads}
                 availableUsers={availableUsers}
                 onClose={() => setPlanMeetingModalOpen(false)}
+                currentUser={currentUser}
                 onSchedule={handleAddMeeting}
             />
         )}

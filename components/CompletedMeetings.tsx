@@ -8,6 +8,8 @@ import {
   readScheduledFollowUpId,
   stripScheduledFollowUpId,
 } from '../utils/scheduledMeeting';
+import { findLeadForMeeting, MeetingLeadFacts } from './MeetingLeadFacts';
+import { LEAD_FOCUS } from '../utils/leadFocus';
 
 interface CompletedMeetingsProps {
   meetingCheckIns: MeetingCheckInRecord[];
@@ -18,6 +20,7 @@ interface CompletedMeetingsProps {
   highlightDate?: Date | null;
   /** Shared Agent filter from agenda — filter completed meetings by client/agency name. */
   agentNameFilter?: string;
+  onSelectLead?: (lead: Lead, focusToken?: string) => void;
 }
 
 function localDateKey(input: Date | string | null | undefined): string {
@@ -49,6 +52,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   availableUsers,
   highlightDate = null,
   agentNameFilter = '',
+  onSelectLead,
 }) => {
   const [filters, setFilters] = useState<MeetingFilters>({
     dateFrom: '',
@@ -511,6 +515,16 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
       || ''
     ).trim();
     const displayNotes = stripScheduledFollowUpId(meeting.notes);
+    const factsNotes = [
+      meeting.meetingDuration ? `Duration: ${meeting.meetingDuration} min.` : '',
+      displayNotes,
+      String(meeting.completionNotes || '').trim(),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const openFollowUps = onSelectLead
+      ? (lead: Lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)
+      : undefined;
 
     return (
       <div className={`flex gap-3 ${options.isPrevious ? '' : ''}`}>
@@ -532,48 +546,54 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               {options.isPrevious && (
                 <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-0.5">
                   Previous meeting
                 </p>
               )}
               {options.showClientName && (
-                <h3 className="text-[15px] sm:text-base font-semibold text-slate-900 leading-snug">
+                <h3 className="text-[15px] sm:text-base font-bold text-slate-900 leading-snug">
                   {meeting.leadName || 'Unknown Lead'}
                 </h3>
               )}
+              <p className={`text-[15px] font-semibold text-indigo-900 ${options.showClientName ? 'mt-1' : ''}`}>
+                {formatDate(meeting.date)} · {timeRange}
+              </p>
+              <p className="mt-0.5 text-xs font-medium text-slate-500">
+                {getUserDisplayName(meeting.username)}
+                {durationLabel ? ` · ${durationLabel}` : ''}
+              </p>
+              {(placeLabel || typeLabel) && (
+                <p className="mt-1.5 flex flex-wrap gap-1.5">
+                  {typeLabel ? (
+                    <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                      {typeLabel}
+                    </span>
+                  ) : null}
+                  {placeLabel ? (
+                    <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                      {placeLabel}
+                    </span>
+                  ) : null}
+                </p>
+              )}
             </div>
             {resolveOutcome(meeting) && (
-              <span className={`shrink-0 px-2 py-0.5 text-[11px] font-semibold rounded-full ${getOutcomeColor(resolveOutcome(meeting))}`}>
+              <span className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-full ${getOutcomeColor(resolveOutcome(meeting))}`}>
                 {formatOutcomeLabel(resolveOutcome(meeting))}
               </span>
             )}
           </div>
-
-          <p className="mt-1 text-sm font-medium text-slate-800">
-            {formatDate(meeting.date)} · {timeRange}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {getUserDisplayName(meeting.username)}
-            {durationLabel ? ` · ${durationLabel}` : ''}
-          </p>
-          {(placeLabel || typeLabel) && (
-            <p className="mt-1 flex flex-wrap gap-1.5">
-              {typeLabel ? (
-                <span className="inline-flex items-center rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
-                  {typeLabel}
-                </span>
-              ) : null}
-              {placeLabel ? (
-                <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
-                  {placeLabel}
-                </span>
-              ) : null}
-            </p>
-          )}
+          {options.showClientName ? (
+            <MeetingLeadFacts
+              lead={findLeadForMeeting(leads, meeting.leadId, meeting.leadName)}
+              meetingNotes={factsNotes}
+              onOpenFollowUps={openFollowUps}
+            />
+          ) : null}
           {(createdByRaw || createdAtRaw) && (
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-1.5 text-[11px] text-slate-500">
               Created by {createdByRaw ? getUserDisplayName(createdByRaw) : '—'}
               {createdAtRaw
                 ? ` · ${new Date(createdAtRaw).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
@@ -611,11 +631,11 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
             </p>
           )}
 
-          {displayNotes && (
+          {!options.showClientName && displayNotes ? (
             <p className="mt-2 text-sm text-slate-700 line-clamp-2">
               {displayNotes}
             </p>
-          )}
+          ) : null}
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {allPhotos.length > 0 && (
@@ -906,6 +926,21 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                 <h3 className="mt-0.5 text-[17px] sm:text-lg font-semibold text-slate-900 leading-snug break-words">
                   {selectedMeeting.leadName || 'Unknown Lead'}
                 </h3>
+                <MeetingLeadFacts
+                  lead={findLeadForMeeting(leads, selectedMeeting.leadId, selectedMeeting.leadName)}
+                  meetingNotes={[
+                    selectedMeeting.meetingDuration ? `Duration: ${selectedMeeting.meetingDuration} min.` : '',
+                    stripScheduledFollowUpId(selectedMeeting.notes),
+                    String(selectedMeeting.completionNotes || '').trim(),
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
+                  onOpenFollowUps={
+                    onSelectLead
+                      ? (lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)
+                      : undefined
+                  }
+                />
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {selectedMeeting.meetingStatus && (
                     <span className="lead-chip bg-sky-50 text-sky-800 border-sky-200">

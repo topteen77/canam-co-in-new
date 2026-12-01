@@ -812,6 +812,18 @@ input, select, textarea {
     color: #312e81;
   }
 }
+.modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90vh, 100dvh);
+  min-height: 0;
+  overflow: hidden;
+}
+.modal-content > .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 .meeting-field label {
   display: block;
   margin-bottom: 4px;
@@ -821,7 +833,7 @@ input, select, textarea {
   text-transform: uppercase;
   color: #64748b;
 }
-.meeting-field input,
+.meeting-field input:not([type="radio"]):not([type="checkbox"]),
 .meeting-field select,
 .meeting-field textarea {
   width: 100%;
@@ -832,6 +844,35 @@ input, select, textarea {
   background: #fff;
   font-size: 14px;
   color: #0f172a;
+}
+.meeting-field label.team-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 0;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: #1e293b;
+  cursor: pointer;
+}
+.meeting-field label.team-choice input[type="radio"],
+.meeting-field label.team-choice input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin-top: 2px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+.team-member-list {
+  max-height: 11rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
 }
 .meeting-field textarea {
   min-height: 88px;

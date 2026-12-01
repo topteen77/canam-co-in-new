@@ -8,10 +8,20 @@ import {
   MEETING_TYPE_OPTIONS,
   type MeetingPlace,
 } from '../utils/meetingPlanOptions';
+import {
+  findTeamMeetingClash,
+  formatSlotClashMessage,
+  isManagementMeetingType,
+} from '../utils/managementMeetingClash';
+import { CustomDateTimePicker } from './CustomDateTimePicker';
+import { activeTeamMembers, isTeamCalendarLead, teamMemberEmails } from '../utils/teamCalendar';
 
 interface PlanMeetingModalProps {
   leads: Lead[];
-  availableUsers?: Array<{ id: string; name: string; email: string; role: string }>;
+  /** Full lead list used to keep Meeting with management free of overlapping slots. */
+  catalogLeads?: Lead[];
+  availableUsers?: Array<{ id: string; name: string; email: string; role: string; status?: string }>;
+  currentUser?: string | null;
   onClose: () => void;
   onSchedule: (
     leadId: string,
@@ -23,8 +33,10 @@ interface PlanMeetingModalProps {
       createdBy?: string;
       createdAt?: string;
       assignedTo?: string;
+      teamAudience?: 'all' | 'selected';
+      teamMembers?: string[];
     }
-  ) => void;
+  ) => void | boolean | Promise<void | boolean>;
 }
 
 function getLeadContacts(lead: Lead): Record<string, unknown>[] {
@@ -70,11 +82,14 @@ function leadCityLabel(lead: Lead, term = ''): string {
 
 export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
   leads,
+  catalogLeads,
   availableUsers = [],
+  currentUser,
   onClose,
   onSchedule,
 }) => {
-  const safeLeads = Array.isArray(leads) ? leads : [];
+  const safeLeads = (Array.isArray(leads) ? leads : []).filter((lead) => !isTeamCalendarLead(lead));
+  const clashLeads = Array.isArray(catalogLeads) ? catalogLeads : safeLeads;
   const safeUsers = Array.isArray(availableUsers) ? availableUsers : [];
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState<string>('');
@@ -89,6 +104,8 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
   });
   const [placeOfMeeting, setPlaceOfMeeting] = useState<MeetingPlace | ''>('');
   const [meetingType, setMeetingType] = useState('');
+  const [teamAudience, setTeamAudience] = useState<'all' | 'selected'>('all');
+  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [durationMinutes, setDurationMinutes] = useState(60);
   const [meetingLink, setMeetingLink] = useState('');
   const [notes, setNotes] = useState('');
@@ -151,23 +168,71 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLeadId, selectedLead?.accountManager, safeUsers]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const isTeamMeeting = isManagementMeetingType(meetingType);
+  const teamOptions = useMemo(() => activeTeamMembers(safeUsers), [safeUsers]);
+  const invitedEmails = isTeamMeeting
+    ? (teamAudience === 'all' ? teamMemberEmails(safeUsers) : selectedMembers)
+    : [];
+
+  const slotClash = useMemo(() => {
+    if (!isTeamMeeting || !date || !invitedEmails.length) return null;
+    return findTeamMeetingClash(
+      clashLeads,
+      { startIso: new Date(date).toISOString(), durationMinutes },
+      invitedEmails,
+      safeUsers
+    );
+  }, [clashLeads, isTeamMeeting, date, durationMinutes, invitedEmails, safeUsers]);
+
+  const slotClashMessage = slotClash
+    ? formatSlotClashMessage(
+      slotClash,
+      getUserDisplayName(slotClash.personEmail || slotClash.scheduledBy, safeUsers)
+    )
+    : '';
+
+  const toggleMember = (email: string) => {
+    setSelectedMembers((prev) => (
+      prev.some((item) => item.toLowerCase() === email.toLowerCase())
+        ? prev.filter((item) => item.toLowerCase() !== email.toLowerCase())
+        : [...prev, email]
+    ));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (justScheduled) return;
-    if (!selectedLeadId) {
-      alert('Please select an agency.');
+    if (!meetingType.trim()) {
+      alert('Please select Meeting type.');
       return;
     }
-    if (!scheduledBy.trim()) {
-      alert('Please select the Account Manager (Scheduled by).');
-      return;
+    if (isTeamMeeting) {
+      if (!String(currentUser || '').trim()) {
+        alert('Sign in before scheduling a team meeting.');
+        return;
+      }
+      if (!invitedEmails.length) {
+        alert(teamAudience === 'selected'
+          ? 'Select at least one team member.'
+          : 'No active team members are available to invite.');
+        return;
+      }
+    } else {
+      if (!selectedLeadId) {
+        alert('Please select an agency.');
+        return;
+      }
+      if (!scheduledBy.trim()) {
+        alert('Please select the Account Manager (Scheduled by).');
+        return;
+      }
     }
     if (!placeOfMeeting) {
       alert('Please select Place of meeting (Online / In Person).');
       return;
     }
-    if (!meetingType.trim()) {
-      alert('Please select Meeting type.');
+    if (slotClashMessage) {
+      alert(slotClashMessage);
       return;
     }
     if (placeOfMeeting === 'Online' && !meetingLink.trim()) {
@@ -175,29 +240,142 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
       return;
     }
     const createdAt = new Date().toISOString();
-    onSchedule(selectedLeadId, {
-      date: new Date(date).toISOString(),
-      notes,
-      durationMinutes,
-      meetingLink: placeOfMeeting === 'Online' ? meetingLink.trim() : '',
-      placeOfMeeting,
-      meetingType: meetingType.trim(),
-      createdBy: scheduledBy.trim(),
-      assignedTo: scheduledBy.trim(),
-      createdAt,
-    });
-    setJustScheduled(true);
-    window.setTimeout(() => onClose(), 1600);
+    try {
+      const booker = isTeamMeeting ? String(currentUser || '').trim() : scheduledBy.trim();
+      const saved = await onSchedule(isTeamMeeting ? '' : selectedLeadId, {
+        date: new Date(date).toISOString(),
+        notes,
+        durationMinutes,
+        meetingLink: placeOfMeeting === 'Online' ? meetingLink.trim() : '',
+        placeOfMeeting,
+        meetingType: meetingType.trim(),
+        createdBy: booker,
+        assignedTo: booker,
+        createdAt,
+        teamAudience: isTeamMeeting ? teamAudience : undefined,
+        teamMembers: isTeamMeeting ? invitedEmails : undefined,
+      });
+      if (saved === false) return;
+      setJustScheduled(true);
+      window.setTimeout(() => onClose(), 1600);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not schedule this meeting.';
+      alert(message);
+    }
   };
 
+  const scheduleDisabled = justScheduled || Boolean(slotClashMessage) || (isTeamMeeting && teamAudience === 'selected' && selectedMembers.length === 0);
+
   return (
-    <Modal title="Plan a New Meeting" onClose={onClose} fullScreenOnMobile maxWidth="max-w-lg">
+    <Modal
+      title="Plan a New Meeting"
+      onClose={onClose}
+      fullScreenOnMobile
+      closeOnBackdrop={false}
+      maxWidth="max-w-lg"
+      footer={justScheduled ? null : (
+        <div className="flex flex-col-reverse sm:flex-row gap-2 px-4 py-3 sm:px-5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full sm:w-auto min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="plan-meeting-form"
+            disabled={scheduleDisabled}
+            className="w-full flex-1 min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+          >
+            Schedule Meeting
+          </button>
+        </div>
+      )}
+    >
       {justScheduled ? (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm font-medium text-emerald-800">
           Meeting scheduled. This window will close automatically…
         </div>
       ) : null}
-      <form onSubmit={handleSubmit} className={`space-y-4 ${justScheduled ? 'pointer-events-none opacity-60' : ''}`}>
+      <form id="plan-meeting-form" onSubmit={handleSubmit} className={`space-y-4 ${justScheduled ? 'pointer-events-none opacity-60' : ''}`}>
+        <div className="meeting-field">
+          <label htmlFor="planned-meeting-type">
+            Meeting type <span className="text-rose-500 normal-case tracking-normal">*</span>
+          </label>
+          <select
+            id="planned-meeting-type"
+            value={meetingType}
+            onChange={(e) => setMeetingType(e.target.value)}
+            required
+          >
+            <option value="">Select meeting type…</option>
+            {MEETING_TYPE_OPTIONS.map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+          {isTeamMeeting ? (
+            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+              Team meeting. The time must be free of client meetings for the people who attend, and management can join only one meeting at a time.
+            </p>
+          ) : null}
+        </div>
+
+        {isTeamMeeting ? (
+          <div className="meeting-field">
+            <span className="block">
+              Who should attend <span className="text-rose-500 normal-case tracking-normal">*</span>
+            </span>
+            <div className="mt-2 space-y-2">
+              <label className="team-choice">
+                <input
+                  type="radio"
+                  name="team-audience"
+                  checked={teamAudience === 'all'}
+                  onChange={() => setTeamAudience('all')}
+                />
+                <span>All team members ({teamOptions.length})</span>
+              </label>
+              <label className="team-choice">
+                <input
+                  type="radio"
+                  name="team-audience"
+                  checked={teamAudience === 'selected'}
+                  onChange={() => setTeamAudience('selected')}
+                />
+                <span>Selected team members</span>
+              </label>
+            </div>
+            {teamAudience === 'selected' ? (
+              <div className="team-member-list mt-2">
+                {teamOptions.length === 0 ? (
+                  <p className="px-3 py-2 text-sm text-slate-500 normal-case tracking-normal font-normal">No active team members found.</p>
+                ) : teamOptions.map((user) => {
+                  const email = String(user.email || '').trim();
+                  const checked = selectedMembers.some((item) => item.toLowerCase() === email.toLowerCase());
+                  return (
+                    <label key={email} className="team-choice px-3 py-2 border-b border-slate-100 last:border-b-0 hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={checked}
+                        onChange={() => toggleMember(email)}
+                      />
+                      <span className="min-w-0 flex-1 break-words">
+                        {user.name || getUserDisplayName(email, safeUsers)}
+                        {user.role ? ` — ${user.role}` : ''} ({email})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
+            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+              Booked by {currentUser ? formatUserWithEmail(currentUser, safeUsers) : 'you'}.
+            </p>
+          </div>
+        ) : (
+        <div className="space-y-4">
         <div className="meeting-field">
           <label htmlFor="lead-search">
             Agency / Partner <span className="text-rose-500 normal-case tracking-normal">*</span>
@@ -309,34 +487,19 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             </p>
           ) : null}
         </div>
+        </div>
+        )}
 
         <div className="meeting-field">
           <label htmlFor="meeting-date">Date & Time</label>
-          <input
+          <CustomDateTimePicker
             id="meeting-date"
-            type="datetime-local"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
-            min={new Date().toISOString().slice(0, 16)}
+            onChange={setDate}
+            commitOnApply
+            closeOnOutsideClick={false}
             required
           />
-        </div>
-
-        <div className="meeting-field">
-          <label htmlFor="planned-meeting-type">
-            Meeting type <span className="text-rose-500 normal-case tracking-normal">*</span>
-          </label>
-          <select
-            id="planned-meeting-type"
-            value={meetingType}
-            onChange={(e) => setMeetingType(e.target.value)}
-            required
-          >
-            <option value="">Select meeting type…</option>
-            {MEETING_TYPE_OPTIONS.map((type) => (
-              <option key={type} value={type}>{type}</option>
-            ))}
-          </select>
         </div>
 
         <div className="meeting-field">
@@ -371,6 +534,21 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             value={durationMinutes}
             onChange={(e) => setDurationMinutes(Number(e.target.value) || 60)}
           />
+          {isTeamMeeting && !slotClashMessage && invitedEmails.length > 0 ? (
+            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+              This time is free for the people attending.
+            </p>
+          ) : null}
+          {isTeamMeeting && teamAudience === 'selected' && selectedMembers.length === 0 ? (
+            <p className="mt-1 text-xs text-amber-700 normal-case tracking-normal font-normal">
+              Select the team members who should attend.
+            </p>
+          ) : null}
+          {slotClashMessage ? (
+            <p className="mt-2 whitespace-pre-line rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 normal-case tracking-normal">
+              {slotClashMessage}
+            </p>
+          ) : null}
         </div>
 
         {placeOfMeeting === 'Online' ? (
@@ -404,26 +582,9 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             id="meeting-notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            rows={3}
+            rows={2}
             placeholder="e.g., Discuss partnership agreement..."
           />
-        </div>
-
-        <div className="flex flex-col-reverse sm:flex-row gap-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full sm:w-auto min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={justScheduled}
-            className="w-full flex-1 min-h-[44px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {justScheduled ? 'Scheduled…' : 'Schedule Meeting'}
-          </button>
         </div>
       </form>
     </Modal>

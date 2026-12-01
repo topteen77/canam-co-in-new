@@ -9,6 +9,8 @@ interface ModalProps {
   noPadding?: boolean;
   footer?: React.ReactNode;
   fullScreenOnMobile?: boolean;
+  /** When false, a click on the dimmed area leaves the window open. */
+  closeOnBackdrop?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({ 
@@ -19,7 +21,8 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = 'max-w-2xl',
   noPadding = false,
   footer,
-  fullScreenOnMobile = false
+  fullScreenOnMobile = false,
+  closeOnBackdrop = true
 }) => {
   // Shield 1: Lock body scroll when modal is active
   useEffect(() => {
@@ -56,7 +59,7 @@ export const Modal: React.FC<ModalProps> = ({
       className={`fixed inset-0 bg-black/60 z-[80] flex justify-center backdrop-blur-sm transition-opacity ${
         fullScreenOnMobile ? 'items-stretch sm:items-center p-0 sm:p-4' : 'items-center p-2 sm:p-4'
       }`}
-      onClick={onClose} // Close when clicking the backdrop
+      onClick={closeOnBackdrop ? onClose : undefined}
       aria-modal="true" 
       role="dialog"
       aria-labelledby="modal-title"
@@ -88,7 +91,7 @@ export const Modal: React.FC<ModalProps> = ({
           </button>
         </header>
         
-        <div className={`overflow-y-auto flex-1 min-h-0 ${noPadding ? '' : 'p-4 sm:p-6'}`}>
+        <div className={`modal-body overflow-y-auto flex-1 min-h-0 ${noPadding ? '' : 'p-4 sm:p-6'}`}>
           {children}
         </div>
         {footer && (
