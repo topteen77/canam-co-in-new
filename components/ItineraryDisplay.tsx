@@ -937,7 +937,7 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectLead(linked)}
-                        className="text-left text-base font-bold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 decoration-indigo-300 hover:decoration-indigo-600 break-words leading-snug"
+                        className="text-left text-base font-bold text-indigo-700 hover:text-indigo-900 break-words leading-snug"
                         title={`Open lead card for ${meeting.agencyName}`}
                       >
                         {meeting.agencyName}

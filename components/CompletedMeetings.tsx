@@ -562,7 +562,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                   <button
                     type="button"
                     onClick={openLeadCard}
-                    className="text-left text-[15px] sm:text-base font-bold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 decoration-indigo-300 hover:decoration-indigo-600 leading-snug break-words"
+                    className="text-left text-[15px] sm:text-base font-bold text-indigo-700 hover:text-indigo-900 leading-snug break-words"
                     title={`Open lead card for ${meeting.leadName || 'this lead'}`}
                   >
                     {meeting.leadName || 'Unknown Lead'}
@@ -952,7 +952,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                     <button
                       type="button"
                       onClick={openDetailLead}
-                      className="mt-0.5 text-left text-[17px] sm:text-lg font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 decoration-indigo-300 leading-snug break-words"
+                      className="mt-0.5 text-left text-[17px] sm:text-lg font-semibold text-indigo-700 hover:text-indigo-900 leading-snug break-words"
                       title={`Open lead card for ${selectedMeeting.leadName || 'this lead'}`}
                     >
                       {selectedMeeting.leadName || 'Unknown Lead'}
