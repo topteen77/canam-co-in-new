@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
 import type { Lead, FollowUp } from '../types';
-import { resolveAccountManagerEmail } from '../utils/leadPermissions';
+import { identityMatchesUser, isLeadAccountManager, resolveAccountManagerEmail } from '../utils/leadPermissions';
 import { formatUserWithEmail, getUserDisplayName } from '../utils/dataCleaning';
 import {
   MEETING_PLACE_OPTIONS,
@@ -9,12 +9,33 @@ import {
   type MeetingPlace,
 } from '../utils/meetingPlanOptions';
 import {
+  findPersonalAgencyClash,
   findTeamMeetingClash,
+  formatPersonalAgencyClashMessage,
   formatSlotClashMessage,
   isManagementMeetingType,
 } from '../utils/managementMeetingClash';
 import { CustomDateTimePicker } from './CustomDateTimePicker';
 import { activeTeamMembers, isTeamCalendarLead, teamMemberEmails } from '../utils/teamCalendar';
+
+/** Admin / SubAdmin can browse all agencies (mine first, then others). AM sees only own. */
+function canBrowseAllPartners(role?: string | null): boolean {
+  const value = String(role || '').trim();
+  return ['Admin', 'SuperAdmin', 'superadmin', 'SubAdmin'].includes(value);
+}
+
+/** Direct partner only: logged-in user must be the lead's Account Manager. */
+function isMyPartnerLead(
+  lead: Lead,
+  currentUser?: string | null,
+  users: Array<{ email?: string; name?: string; role?: string; status?: string }> = []
+): boolean {
+  return isLeadAccountManager(lead, currentUser, users);
+}
+
+function sortLeadsByAgency(a: Lead, b: Lead): number {
+  return String(a.agencyName || '').localeCompare(String(b.agencyName || ''), undefined, { sensitivity: 'base' });
+}
 
 interface PlanMeetingModalProps {
   leads: Lead[];
@@ -22,6 +43,7 @@ interface PlanMeetingModalProps {
   catalogLeads?: Lead[];
   availableUsers?: Array<{ id: string; name: string; email: string; role: string; status?: string }>;
   currentUser?: string | null;
+  userRole?: string | null;
   onClose: () => void;
   onSchedule: (
     leadId: string,
@@ -85,12 +107,22 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
   catalogLeads,
   availableUsers = [],
   currentUser,
+  userRole,
   onClose,
   onSchedule,
 }) => {
-  const safeLeads = (Array.isArray(leads) ? leads : []).filter((lead) => !isTeamCalendarLead(lead));
-  const clashLeads = Array.isArray(catalogLeads) ? catalogLeads : safeLeads;
+  const clashLeads = (Array.isArray(catalogLeads) ? catalogLeads : Array.isArray(leads) ? leads : [])
+    .filter((lead) => !isTeamCalendarLead(lead));
+  const managementView = canBrowseAllPartners(userRole);
   const safeUsers = Array.isArray(availableUsers) ? availableUsers : [];
+  // Admin/SubAdmin: full catalog. AM and others: only agencies where current user is the AM.
+  const partnerSource = useMemo(() => {
+    const pool = managementView
+      ? clashLeads
+      : (Array.isArray(leads) ? leads : []).filter((lead) => !isTeamCalendarLead(lead));
+    if (managementView) return pool;
+    return pool.filter((lead) => isMyPartnerLead(lead, currentUser, safeUsers));
+  }, [managementView, clashLeads, leads, currentUser, safeUsers]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState<string>('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -112,18 +144,30 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
   const [justScheduled, setJustScheduled] = useState(false);
 
   const filteredLeads = useMemo(() => {
-    if (!searchTerm.trim()) return safeLeads;
     const term = searchTerm.toLowerCase().trim();
-    return safeLeads.filter((l) => {
+    const matches = (l: Lead) => {
+      if (!String(l.agencyName || '').trim()) return false;
+      if (!term) return true;
       const nameMatch = (l.agencyName || '').toLowerCase().includes(term);
       const countryMatch = (l.country || '').toLowerCase().includes(term);
       const remarksMatch = (l.remarks || '').toLowerCase().includes(term);
       const cityMatch = getLeadContacts(l).some((c) => collectText(c).join(' ').toLowerCase().includes(term));
       return nameMatch || countryMatch || remarksMatch || cityMatch;
-    });
-  }, [safeLeads, searchTerm]);
+    };
+    const mine: Lead[] = [];
+    const others: Lead[] = [];
+    for (const lead of partnerSource) {
+      if (!matches(lead)) continue;
+      if (isMyPartnerLead(lead, currentUser, safeUsers)) mine.push(lead);
+      else if (managementView) others.push(lead);
+    }
+    mine.sort(sortLeadsByAgency);
+    others.sort(sortLeadsByAgency);
+    return managementView ? [...mine, ...others] : mine;
+  }, [partnerSource, searchTerm, currentUser, safeUsers, managementView]);
 
-  const selectedLead = safeLeads.find((l) => l.id === selectedLeadId);
+  const selectedLead = partnerSource.find((l) => l.id === selectedLeadId)
+    || clashLeads.find((l) => l.id === selectedLeadId);
   const inputDisplayValue = selectedLeadId && selectedLead ? selectedLead.agencyName || '' : searchTerm;
   const showSuggestions = !selectedLeadId && (dropdownOpen || Boolean(searchTerm.trim()));
 
@@ -174,20 +218,76 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
     ? (teamAudience === 'all' ? teamMemberEmails(safeUsers) : selectedMembers)
     : [];
 
+  const { myScheduledDateKeys, myScheduledDateLabels } = useMemo(() => {
+    const me = String(currentUser || '').trim();
+    if (!me) return { myScheduledDateKeys: [] as string[], myScheduledDateLabels: {} as Record<string, string> };
+    const keys = new Set<string>();
+    const namesByDay = new Map<string, string[]>();
+    for (const lead of clashLeads) {
+      const followUps = Array.isArray(lead.followUps) ? lead.followUps : [];
+      for (const row of followUps) {
+        if (String(row.type || '').trim().toLowerCase() !== 'meeting') continue;
+        if (String(row.status || 'Planned').trim().toLowerCase() !== 'planned') continue;
+        const mine = (
+          identityMatchesUser(row.createdBy, me, safeUsers)
+          || identityMatchesUser(row.assignedTo, me, safeUsers)
+          || identityMatchesUser(lead.accountManager, me, safeUsers)
+          || identityMatchesUser(lead.salesPerson, me, safeUsers)
+        );
+        if (!mine) continue;
+        const when = new Date(String(row.date || ''));
+        if (Number.isNaN(when.getTime())) continue;
+        const month = String(when.getMonth() + 1).padStart(2, '0');
+        const day = String(when.getDate()).padStart(2, '0');
+        const key = `${when.getFullYear()}-${month}-${day}`;
+        keys.add(key);
+        const agency = String(lead.agencyName || '').trim();
+        if (!agency) continue;
+        const list = namesByDay.get(key) || [];
+        if (!list.some((name) => name.toLowerCase() === agency.toLowerCase())) {
+          list.push(agency);
+          namesByDay.set(key, list);
+        }
+      }
+    }
+    const labels: Record<string, string> = {};
+    for (const [key, names] of namesByDay) labels[key] = names.join(', ');
+    return { myScheduledDateKeys: Array.from(keys), myScheduledDateLabels: labels };
+  }, [clashLeads, currentUser, safeUsers]);
+
   const slotClash = useMemo(() => {
-    if (!isTeamMeeting || !date || !invitedEmails.length) return null;
-    return findTeamMeetingClash(
+    if (!date) return null;
+    const startIso = new Date(date).toISOString();
+    if (isTeamMeeting) {
+      if (!invitedEmails.length) return null;
+      return findTeamMeetingClash(
+        clashLeads,
+        { startIso, durationMinutes },
+        invitedEmails,
+        safeUsers
+      );
+    }
+    const booker = String(scheduledBy || currentUser || '').trim();
+    if (!booker) return null;
+    return findPersonalAgencyClash(
       clashLeads,
-      { startIso: new Date(date).toISOString(), durationMinutes },
-      invitedEmails,
+      { startIso, durationMinutes },
+      booker,
       safeUsers
     );
-  }, [clashLeads, isTeamMeeting, date, durationMinutes, invitedEmails, safeUsers]);
+  }, [clashLeads, isTeamMeeting, date, durationMinutes, invitedEmails, safeUsers, scheduledBy, currentUser]);
 
   const slotClashMessage = slotClash
-    ? formatSlotClashMessage(
-      slotClash,
-      getUserDisplayName(slotClash.personEmail || slotClash.scheduledBy, safeUsers)
+    ? (
+      isTeamMeeting
+        ? formatSlotClashMessage(
+          slotClash,
+          getUserDisplayName(slotClash.personEmail || slotClash.scheduledBy, safeUsers)
+        )
+        : formatPersonalAgencyClashMessage(
+          slotClash,
+          getUserDisplayName(slotClash.personEmail || slotClash.scheduledBy || scheduledBy, safeUsers)
+        )
     )
     : '';
 
@@ -403,7 +503,7 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             </div>
             {showSuggestions && (
               <ul
-                className="mt-1 w-full max-h-48 overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg py-1 z-20 relative"
+                className="mt-1 w-full max-h-56 overflow-y-auto overflow-x-hidden rounded-lg border border-slate-200 bg-white shadow-lg py-1 z-20 relative"
                 role="listbox"
               >
                 {filteredLeads.length === 0 ? (
@@ -415,35 +515,45 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
                       ? formatUserWithEmail(lead.accountManager, safeUsers)
                       : '';
                     return (
-                    <li
-                      key={lead.id}
-                      role="option"
-                      aria-selected={selectedLeadId === lead.id}
-                      className={`px-3 py-2.5 text-sm cursor-pointer ${
-                        selectedLeadId === lead.id ? 'bg-indigo-50' : 'hover:bg-slate-50'
-                      }`}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setSelectedLeadId(lead.id);
-                        setSearchTerm('');
-                        setDropdownOpen(false);
-                        // Admin/any planner: picking a client immediately selects that lead's AM
-                        applyLeadAccountManager(lead);
-                      }}
-                    >
-                      <div className="font-medium text-slate-900 break-words">{lead.agencyName}</div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {amLabel ? <span className="text-rose-700 font-medium">AM: {amLabel}</span> : null}
-                        {amLabel && city ? ' · ' : null}
-                        {city || null}
-                      </div>
-                    </li>
+                      <li
+                        key={lead.id}
+                        role="option"
+                        aria-selected={selectedLeadId === lead.id}
+                        className={`px-3 py-2 text-sm cursor-pointer ${
+                          selectedLeadId === lead.id ? 'bg-indigo-50' : 'hover:bg-slate-50'
+                        }`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSelectedLeadId(lead.id);
+                          setSearchTerm('');
+                          setDropdownOpen(false);
+                          applyLeadAccountManager(lead);
+                        }}
+                      >
+                        <div className="font-medium text-slate-900 break-words leading-snug">
+                          {lead.agencyName}
+                        </div>
+                        {(amLabel || city) ? (
+                          <div className="mt-0.5 text-xs text-slate-600 leading-snug">
+                            {amLabel ? <span className="font-medium text-slate-600">AM: {amLabel}</span> : null}
+                            {amLabel && city ? ' · ' : null}
+                            {city || null}
+                          </div>
+                        ) : null}
+                      </li>
                     );
                   })
                 )}
               </ul>
             )}
           </div>
+          {!isTeamMeeting ? (
+            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+              {managementView
+                ? 'Your agencies are listed first, then others.'
+                : 'Only agencies where you are the Account Manager.'}
+            </p>
+          ) : null}
         </div>
 
         <div className="meeting-field">
@@ -498,6 +608,9 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             onChange={setDate}
             commitOnApply
             closeOnOutsideClick={false}
+            inlinePanel
+            markedDates={myScheduledDateKeys}
+            markedDateLabels={myScheduledDateLabels}
             required
           />
         </div>
@@ -534,9 +647,11 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             value={durationMinutes}
             onChange={(e) => setDurationMinutes(Number(e.target.value) || 60)}
           />
-          {isTeamMeeting && !slotClashMessage && invitedEmails.length > 0 ? (
+          {!slotClashMessage && date ? (
             <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
-              This time is free for the people attending.
+              {isTeamMeeting
+                ? (invitedEmails.length > 0 ? 'This time is free for the people attending.' : '')
+                : (scheduledBy ? 'This time is free of other agency meetings for the scheduled person.' : '')}
             </p>
           ) : null}
           {isTeamMeeting && teamAudience === 'selected' && selectedMembers.length === 0 ? (

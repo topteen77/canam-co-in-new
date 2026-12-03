@@ -522,9 +522,14 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
     ]
       .filter(Boolean)
       .join('\n');
+    const linkedLead = findLeadForMeeting(leads, meeting.leadId, meeting.leadName);
     const openFollowUps = onSelectLead
       ? (lead: Lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)
       : undefined;
+    const openLeadCard = linkedLead && onSelectLead
+      ? () => onSelectLead(linkedLead)
+      : undefined;
+    const outcomeValue = resolveOutcome(meeting);
 
     return (
       <div className={`flex gap-3 ${options.isPrevious ? '' : ''}`}>
@@ -553,9 +558,20 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                 </p>
               )}
               {options.showClientName && (
-                <h3 className="text-[15px] sm:text-base font-bold text-slate-900 leading-snug">
-                  {meeting.leadName || 'Unknown Lead'}
-                </h3>
+                openLeadCard ? (
+                  <button
+                    type="button"
+                    onClick={openLeadCard}
+                    className="text-left text-[15px] sm:text-base font-bold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 decoration-indigo-300 hover:decoration-indigo-600 leading-snug break-words"
+                    title={`Open lead card for ${meeting.leadName || 'this lead'}`}
+                  >
+                    {meeting.leadName || 'Unknown Lead'}
+                  </button>
+                ) : (
+                  <h3 className="text-[15px] sm:text-base font-bold text-slate-900 leading-snug">
+                    {meeting.leadName || 'Unknown Lead'}
+                  </h3>
+                )
               )}
               <p className={`text-[15px] font-semibold text-indigo-900 ${options.showClientName ? 'mt-1' : ''}`}>
                 {formatDate(meeting.date)} · {timeRange}
@@ -579,16 +595,17 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                 </p>
               )}
             </div>
-            {resolveOutcome(meeting) && (
-              <span className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-full ${getOutcomeColor(resolveOutcome(meeting))}`}>
-                {formatOutcomeLabel(resolveOutcome(meeting))}
+            {outcomeValue && (
+              <span className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-full ${getOutcomeColor(outcomeValue)}`}>
+                {formatOutcomeLabel(outcomeValue)}
               </span>
             )}
           </div>
           {options.showClientName ? (
             <MeetingLeadFacts
-              lead={findLeadForMeeting(leads, meeting.leadId, meeting.leadName)}
+              lead={linkedLead}
               meetingNotes={factsNotes}
+              meetingOutcome={outcomeValue}
               onOpenFollowUps={openFollowUps}
             />
           ) : null}
@@ -923,9 +940,29 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5 border-b border-slate-200 bg-white pt-[max(0.75rem,env(safe-area-inset-top))]">
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Meeting Details</p>
-                <h3 className="mt-0.5 text-[17px] sm:text-lg font-semibold text-slate-900 leading-snug break-words">
-                  {selectedMeeting.leadName || 'Unknown Lead'}
-                </h3>
+                {(() => {
+                  const detailLead = findLeadForMeeting(leads, selectedMeeting.leadId, selectedMeeting.leadName);
+                  const openDetailLead = detailLead && onSelectLead
+                    ? () => {
+                        setSelectedMeeting(null);
+                        onSelectLead(detailLead);
+                      }
+                    : undefined;
+                  return openDetailLead ? (
+                    <button
+                      type="button"
+                      onClick={openDetailLead}
+                      className="mt-0.5 text-left text-[17px] sm:text-lg font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 decoration-indigo-300 leading-snug break-words"
+                      title={`Open lead card for ${selectedMeeting.leadName || 'this lead'}`}
+                    >
+                      {selectedMeeting.leadName || 'Unknown Lead'}
+                    </button>
+                  ) : (
+                    <h3 className="mt-0.5 text-[17px] sm:text-lg font-semibold text-slate-900 leading-snug break-words">
+                      {selectedMeeting.leadName || 'Unknown Lead'}
+                    </h3>
+                  );
+                })()}
                 <MeetingLeadFacts
                   lead={findLeadForMeeting(leads, selectedMeeting.leadId, selectedMeeting.leadName)}
                   meetingNotes={[
@@ -935,6 +972,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                   ]
                     .filter(Boolean)
                     .join('\n')}
+                  meetingOutcome={resolveOutcome(selectedMeeting)}
                   onOpenFollowUps={
                     onSelectLead
                       ? (lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)

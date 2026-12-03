@@ -24,6 +24,32 @@ const OUTCOMES_WITHOUT_END_PHOTOS = new Set([
 
 const AUTO_CLOSE_MS = 1600;
 
+function looksLikePhone(value: string): boolean {
+  return /^[\d\s+\-()]{7,}$/.test(value.trim());
+}
+
+/** Contact / POC names already saved on the lead for Person Meeting. */
+function leadPersonMeetingOptions(lead?: Lead | null): string[] {
+  const contacts = Array.isArray(lead?.contacts) ? lead.contacts : [];
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const contact of contacts) {
+    for (const raw of [contact?.name, contact?.pocName]) {
+      const name = String(raw || '').trim();
+      if (!name || looksLikePhone(name)) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+function leadPersonMeetingDefault(lead?: Lead | null): string {
+  return leadPersonMeetingOptions(lead)[0] || '';
+}
+
 interface SimpleMeetingCheckInProps {
   isOpen: boolean;
   onClose: () => void;
@@ -97,6 +123,10 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
 
   // Get selected lead data for display
   const selectedLeadData = safeUserLeads.find(lead => lead.id === selectedLead);
+  const personMeetingSuggestions = useMemo(
+    () => leadPersonMeetingOptions(selectedLeadData),
+    [selectedLeadData]
+  );
   const signedInLabel = getUserDisplayName(currentUser, availableUsers);
   const identityCheck = useMemo(
     () =>
@@ -161,7 +191,10 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
     setMeetingNotes(scheduledMeeting.notes || '');
     setMeetingType(String(scheduledMeeting.meetingType || '').trim() || 'Follow-up Meeting');
     setPlaceOfMeeting(String(scheduledMeeting.placeOfMeeting || '').trim());
-  }, [isOpen, scheduledMeeting]);
+    const scheduledLead = safeUserLeads.find((lead) => String(lead.id) === String(scheduledMeeting.leadId));
+    const fromDb = leadPersonMeetingDefault(scheduledLead);
+    if (fromDb) setPersonMeetingName(fromDb);
+  }, [isOpen, scheduledMeeting, safeUserLeads]);
 
   const checkActiveMeeting = async () => {
     try {
@@ -869,10 +902,44 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
             <input
               type="text"
               id="personMeeting"
+              list="person-meeting-suggestions"
               value={personMeetingName}
               onChange={(e) => setPersonMeetingName(e.target.value)}
-              placeholder="e.g., John Doe - Director"
+              placeholder={personMeetingSuggestions.length ? 'Saved contact or type a new name…' : 'e.g., John Doe - Director'}
+              autoComplete="off"
             />
+            <datalist id="person-meeting-suggestions">
+              {personMeetingSuggestions.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            {personMeetingSuggestions.length > 0 ? (
+              <>
+                <div className="person-meeting-chips" role="list" aria-label="Saved contacts">
+                  {personMeetingSuggestions.map((name) => {
+                    const active = personMeetingName.trim().toLowerCase() === name.toLowerCase();
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        role="listitem"
+                        className={`person-meeting-chip ${active ? 'is-active' : ''}`}
+                        onClick={() => setPersonMeetingName(name)}
+                      >
+                        {name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+                  Tap a saved contact or type a new name.
+                </p>
+              </>
+            ) : selectedLead ? (
+              <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+                No contact name on this lead yet — type who you are meeting.
+              </p>
+            ) : null}
           </div>
 
           {scheduledMeeting ? (
@@ -983,8 +1050,12 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
                               setLeadSearchTerm('');
                               setShowLeadDropdown(false);
                               if (lead.accountManager) {
-                                setSelectedSalesPerson(lead.accountManager);
+                                setSelectedSalesPerson(
+                                  getUserDisplayName(lead.accountManager, availableUsers) || lead.accountManager
+                                );
                               }
+                              const fromDb = leadPersonMeetingDefault(lead);
+                              if (fromDb) setPersonMeetingName(fromDb);
                             }}
                             className="w-full text-left px-3 py-2.5 hover:bg-slate-50 border-b border-slate-100 last:border-b-0"
                           >

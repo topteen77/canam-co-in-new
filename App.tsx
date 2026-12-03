@@ -28,7 +28,9 @@ import {
 } from './utils/meetingActive';
 import type { ScheduledMeetingStart } from './utils/scheduledMeeting';
 import {
+  findPersonalAgencyClash,
   findTeamMeetingClash,
+  formatPersonalAgencyClashMessage,
   formatSlotClashMessage,
   isManagementMeetingType,
 } from './utils/managementMeetingClash';
@@ -681,6 +683,24 @@ const App: React.FC = () => {
         return true;
       }
       const scheduledBy = booker || String(lead?.accountManager || '').trim();
+      if (scheduledBy) {
+        const agencyClash = findPersonalAgencyClash(
+          leads,
+          {
+            startIso: meetingDetails.date,
+            durationMinutes: meetingDetails.durationMinutes,
+          },
+          scheduledBy,
+          availableUsers
+        );
+        if (agencyClash) {
+          alert(formatPersonalAgencyClashMessage(
+            agencyClash,
+            utilGetUserDisplayName(agencyClash.personEmail || agencyClash.scheduledBy || scheduledBy, availableUsers)
+          ));
+          return false;
+        }
+      }
       await handleAddFollowUp(leadId, {
           type: 'Meeting',
           status: 'Planned',
@@ -1377,9 +1397,10 @@ const App: React.FC = () => {
 
         {isPlanMeetingModalOpen && (
             <PlanMeetingModal
-                leads={isAdmin ? leads : displayedLeads}
+                leads={canViewAllMeetings ? leads : displayedLeads}
                 catalogLeads={leads}
                 availableUsers={availableUsers}
+                userRole={userRole}
                 onClose={() => setPlanMeetingModalOpen(false)}
                 currentUser={currentUser}
                 onSchedule={handleAddMeeting}

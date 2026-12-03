@@ -845,6 +845,64 @@ input, select, textarea {
   font-size: 14px;
   color: #0f172a;
 }
+.datetime-picker-trigger {
+  min-height: 44px;
+  -webkit-tap-highlight-color: transparent;
+}
+.datetime-picker-panel {
+  width: 100%;
+  max-width: 100%;
+}
+.datetime-picker-panel select {
+  min-height: 44px;
+  font-size: 16px;
+}
+.person-meeting-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.person-meeting-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #c7d2fe;
+  border-radius: 9999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+.person-meeting-chip.is-active {
+  border-color: #4f46e5;
+  background: #4f46e5;
+  color: #fff;
+}
+@media (max-width: 767px) {
+  .meeting-field input:not([type="radio"]):not([type="checkbox"]),
+  .meeting-field select,
+  .meeting-field textarea {
+    min-height: 44px;
+    font-size: 16px; /* avoids iOS zoom on focus */
+  }
+  .datetime-picker-panel {
+    max-height: min(62dvh, 28rem) !important;
+  }
+  .datetime-picker-panel .datetime-picker-apply {
+    min-height: 48px;
+    font-size: 14px;
+  }
+  .person-meeting-chip {
+    min-height: 40px;
+    font-size: 13px;
+  }
+}
 .meeting-field label.team-choice {
   display: flex;
   align-items: flex-start;

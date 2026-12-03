@@ -145,8 +145,10 @@ export function findLeadForMeeting(
 export const MeetingLeadFacts: React.FC<{
   lead?: Lead | null;
   meetingNotes?: string;
+  /** Check-in / completion outcome shown beside Duration. */
+  meetingOutcome?: string;
   onOpenFollowUps?: (lead: Lead) => void;
-}> = ({ lead, meetingNotes, onOpenFollowUps }) => {
+}> = ({ lead, meetingNotes, meetingOutcome, onOpenFollowUps }) => {
   if (!lead) return null;
 
   const followUps = safeFollowUps(lead);
@@ -170,8 +172,15 @@ export const MeetingLeadFacts: React.FC<{
   const statusTone = STATUS_COLORS[status] || 'bg-gray-100 text-gray-800 border-gray-200';
   const tierTone = TIER_COLORS[tier] || 'bg-gray-100 text-gray-800 border-gray-200';
   const notesMeta = parseMeetingNotesMeta(meetingNotes || '');
+  const outcomeLabel = String(meetingOutcome || notesMeta.outcomeLine || '')
+    .trim()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
   const hasNotesMeta = Boolean(
-    notesMeta.durationLabel || notesMeta.rescheduleReason || notesMeta.outcomeLine || notesMeta.freeNotes
+    notesMeta.durationLabel
+    || notesMeta.rescheduleReason
+    || outcomeLabel
+    || notesMeta.freeNotes
   );
   const canOpenFollowUps = followUpCount > 0 && typeof onOpenFollowUps === 'function';
 
@@ -272,10 +281,15 @@ export const MeetingLeadFacts: React.FC<{
               <p className="text-[10px] font-bold uppercase tracking-wider text-sky-700/80">Reschedule reason</p>
               <p className="mt-0.5 text-sm font-semibold text-sky-950 break-words">{notesMeta.rescheduleReason}</p>
             </div>
-          ) : notesMeta.outcomeLine ? (
-            <div className={`bg-slate-50 px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Outcome</p>
-              <p className="mt-0.5 text-sm font-semibold text-slate-900 break-words">{notesMeta.outcomeLine}</p>
+          ) : outcomeLabel ? (
+            <div className={`bg-emerald-50 px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700/80">Meeting outcome</p>
+              <p className="mt-0.5 text-sm font-bold text-emerald-950 break-words">{outcomeLabel}</p>
+            </div>
+          ) : notesMeta.durationLabel ? (
+            <div className="bg-slate-50 px-3 py-2.5 sm:col-span-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Meeting outcome</p>
+              <p className="mt-0.5 text-sm font-medium text-slate-400">—</p>
             </div>
           ) : null}
           {notesMeta.freeNotes ? (

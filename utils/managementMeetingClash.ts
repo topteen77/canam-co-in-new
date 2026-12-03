@@ -215,6 +215,41 @@ export function findTeamMeetingClash(
     || findManagementMeetingClash(leads, slot);
 }
 
+/**
+ * Same person already has a planned agency/client meeting overlapping this slot.
+ * Used when booking a normal client meeting (not Meeting with management).
+ */
+export function findPersonalAgencyClash(
+  leads: ManagementClashLead[] | null | undefined,
+  slot: {
+    startIso: string;
+    durationMinutes?: number;
+    notes?: string;
+    ignore?: { leadId?: string; followUpId?: string };
+  },
+  personEmail: string,
+  users: UserLike[] = []
+): ManagementSlotClash | null {
+  const email = String(personEmail || '').trim();
+  if (!email) return null;
+  return findClientMeetingClash(leads, slot, [email], users);
+}
+
+export function formatPersonalAgencyClashMessage(
+  clash: ManagementSlotClash,
+  personLabel?: string
+): string {
+  const start = clash.start.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const end = clash.end.toLocaleTimeString([], { timeStyle: 'short' });
+  const label = String(personLabel || '').trim();
+  const who = label && label !== 'N/A' ? label : (clash.personEmail || clash.scheduledBy || 'You');
+  return [
+    'This time conflicts with another agency meeting.',
+    `${who} already has ${clash.agencyName} from ${start} to ${end}.`,
+    'Choose another time so there is no overlap.',
+  ].join('\n');
+}
+
 export function formatSlotClashMessage(
   clash: ManagementSlotClash,
   personLabel?: string

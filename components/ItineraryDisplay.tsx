@@ -3,7 +3,7 @@ import type { Lead, FollowUp, MeetingCheckInRecord } from '../types';
 import { PlusIcon } from './icons/SparklesIcon';
 import { SearchableFilterSelect } from './SearchableFilterSelect';
 import { formatUserWithEmail, getUserDisplayName } from '../utils/dataCleaning';
-import { canFixBlankMeetingMeta, emailsMatch, resolveAccountManagerEmail } from '../utils/leadPermissions';
+import { canFixBlankMeetingMeta, emailsMatch, identityMatchesUser, resolveAccountManagerEmail } from '../utils/leadPermissions';
 import { isActiveMeetingRecord, meetingBelongsToUser, userHasActiveMeeting } from '../utils/meetingActive';
 import { readScheduledFollowUpId, stripScheduledFollowUpId, type ScheduledMeetingStart } from '../utils/scheduledMeeting';
 import { MEETING_PLACE_OPTIONS, MEETING_TYPE_OPTIONS } from '../utils/meetingPlanOptions';
@@ -185,21 +185,49 @@ function openMeetingLink(raw: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+function meetingBelongsToCurrentUser(
+  meeting: MeetingItem,
+  currentUser?: string | null,
+  users: Array<{ email?: string; name?: string; role?: string; status?: string }> = []
+): boolean {
+  if (!currentUser) return false;
+  return (
+    identityMatchesUser(meeting.accountManager, currentUser, users)
+    || identityMatchesUser(meeting.salesPerson, currentUser, users)
+    || identityMatchesUser(meeting.createdBy, currentUser, users)
+    || identityMatchesUser(meeting.assignedTo, currentUser, users)
+  );
+}
+
 const Calendar: React.FC<{
   meetings: MeetingItem[];
   onDateSelect: (date: Date | null) => void;
   selectedDate: Date | null;
-}> = ({ meetings, onDateSelect, selectedDate }) => {
+  currentUser?: string | null;
+  availableUsers?: Array<{ email?: string; name?: string; role?: string; status?: string }>;
+}> = ({ meetings, onDateSelect, selectedDate, currentUser, availableUsers = [] }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
 
-  const meetingDays = useMemo(() => {
-    const safe = Array.isArray(meetings) ? meetings : [];
-    return new Set(
-      safe
-        .map((m) => localDateKey(m.date) || null)
-        .filter(Boolean) as string[]
-    );
-  }, [meetings]);
+  const { myMeetingDays, otherMeetingDays, agenciesByDay } = useMemo(() => {
+    const mine = new Set<string>();
+    const others = new Set<string>();
+    const agencies = new Map<string, string[]>();
+    for (const meeting of Array.isArray(meetings) ? meetings : []) {
+      const key = localDateKey(meeting.date);
+      if (!key) continue;
+      const agency = String(meeting.agencyName || '').trim();
+      if (agency && agency !== '—') {
+        const list = agencies.get(key) || [];
+        if (!list.some((name) => name.toLowerCase() === agency.toLowerCase())) {
+          list.push(agency);
+          agencies.set(key, list);
+        }
+      }
+      if (meetingBelongsToCurrentUser(meeting, currentUser, availableUsers)) mine.add(key);
+      else others.add(key);
+    }
+    return { myMeetingDays: mine, otherMeetingDays: others, agenciesByDay: agencies };
+  }, [meetings, currentUser, availableUsers]);
 
   const startOfMonth = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
   const endOfMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0);
@@ -250,27 +278,69 @@ const Calendar: React.FC<{
         {days.map((day) => {
           const dayKey = localDateKey(day);
           const isToday = dayKey === localDateKey(new Date());
-          const hasMeeting = meetingDays.has(dayKey);
+          const isMine = myMeetingDays.has(dayKey);
+          const isOther = otherMeetingDays.has(dayKey);
           const isSelected = selectedDate ? localDateKey(selectedDate) === dayKey : false;
+          const dayAgencies = agenciesByDay.get(dayKey) || [];
+          const agencyTitle = dayAgencies.length ? dayAgencies.join(', ') : '';
+          const dayLabel = isMine
+            ? (agencyTitle
+              ? `${day.getDate()}, your meeting: ${agencyTitle}`
+              : `${day.getDate()}, you have a meeting`)
+            : isOther
+              ? (agencyTitle
+                ? `${day.getDate()}, team meeting: ${agencyTitle}`
+                : `${day.getDate()}, team meeting scheduled`)
+              : String(day.getDate());
           return (
             <button
               key={dayKey}
+              type="button"
               onClick={() => onDateSelect(isSelected ? null : day)}
+              title={agencyTitle || undefined}
+              aria-label={dayLabel}
               className={`app-icon-btn w-full aspect-square max-h-11 sm:max-h-none sm:w-9 sm:h-9 sm:aspect-auto mx-auto flex items-center justify-center rounded-full transition-colors relative
                 ${isSelected ? 'bg-indigo-600 text-white' : ''}
-                ${!isSelected && isToday ? 'bg-indigo-100 text-indigo-700' : ''}
-                ${!isSelected && !isToday ? 'hover:bg-slate-100 text-slate-700' : ''}
+                ${!isSelected && isMine ? 'bg-emerald-100 text-emerald-900 font-semibold ring-2 ring-emerald-400/70' : ''}
+                ${!isSelected && !isMine && isToday ? 'bg-indigo-100 text-indigo-700' : ''}
+                ${!isSelected && !isMine && !isToday ? 'hover:bg-slate-100 text-slate-700' : ''}
               `}
             >
               {day.getDate()}
-              {hasMeeting && (
+              {(isMine || isOther) && (
                 <span
-                  className={`absolute bottom-1 w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-indigo-500'}`}
-                />
+                  className="absolute bottom-0.5 left-1/2 -translate-x-1/2 flex items-center gap-0.5"
+                  title={agencyTitle || undefined}
+                >
+                  {isMine ? (
+                    <span
+                      className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white' : 'bg-emerald-500'}`}
+                      title={agencyTitle || undefined}
+                    />
+                  ) : null}
+                  {isOther && !isMine ? (
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-indigo-200' : 'bg-slate-400'}`}
+                      title={agencyTitle || undefined}
+                    />
+                  ) : null}
+                </span>
               )}
             </button>
           );
         })}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          Your meetings
+        </span>
+        {otherMeetingDays.size > 0 ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+            Other team meetings
+          </span>
+        ) : null}
       </div>
     </div>
   );
@@ -477,12 +547,15 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
       groups.set(key, list);
     });
     return Array.from(groups.entries()).map(([key, items]) => {
-      const sorted = [...items].sort((a, b) => meetingTimeMs(b) - meetingTimeMs(a));
-      const planned = sorted.filter((item) => item.status === 'Planned' && !item.isCheckIn);
-      const primary = planned[0] || sorted[0];
-      const others = sorted.filter((item) => item.id !== primary.id);
+      // Default list: soonest first. Primary card = next upcoming planned slot.
+      const soonestFirst = [...items].sort((a, b) => meetingTimeMs(a) - meetingTimeMs(b));
+      const planned = soonestFirst.filter((item) => item.status === 'Planned' && !item.isCheckIn);
+      const primary = planned[0] || soonestFirst[0];
+      const others = soonestFirst
+        .filter((item) => item.id !== primary.id)
+        .sort((a, b) => meetingTimeMs(b) - meetingTimeMs(a));
       return { key, primary, others };
-    }).sort((a, b) => meetingTimeMs(b.primary) - meetingTimeMs(a.primary));
+    }).sort((a, b) => meetingTimeMs(a.primary) - meetingTimeMs(b.primary));
   }, [filteredMeetings]);
 
   const selectedDateKey = selectedDate ? localDateKey(selectedDate) : '';
@@ -856,9 +929,24 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                     <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-0.5">Previous meeting</p>
                   )}
                   {isPrimary && (
-                    <p className="text-base font-bold text-slate-900 break-words leading-snug">
-                      {teamMeeting ? 'Meeting with management' : meeting.agencyName}
-                    </p>
+                    teamMeeting ? (
+                      <p className="text-base font-bold text-slate-900 break-words leading-snug">
+                        Meeting with management
+                      </p>
+                    ) : linked && onSelectLead ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectLead(linked)}
+                        className="text-left text-base font-bold text-indigo-700 hover:text-indigo-900 underline underline-offset-2 decoration-indigo-300 hover:decoration-indigo-600 break-words leading-snug"
+                        title={`Open lead card for ${meeting.agencyName}`}
+                      >
+                        {meeting.agencyName}
+                      </button>
+                    ) : (
+                      <p className="text-base font-bold text-slate-900 break-words leading-snug">
+                        {meeting.agencyName}
+                      </p>
+                    )
                   )}
                   <p className={`text-[15px] font-semibold text-indigo-900 ${isPrimary ? 'mt-1' : ''} ${isPrevious && !isPrimary ? 'text-slate-800' : ''}`}>
                     {whenLabel}
@@ -1216,6 +1304,8 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
         })}
         selectedDate={selectedDate}
         onDateSelect={setSelectedDate}
+        currentUser={currentUser}
+        availableUsers={availableUsers}
       />
 
       <div>
