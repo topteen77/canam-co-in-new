@@ -27,6 +27,7 @@ type MeetingItem = FollowUp & {
   salesPerson?: string;
   city?: string;
   meetingOutcome?: MeetingCheckInRecord['meetingOutcome'] | string;
+  completionNotes?: string;
 };
 
 type MeetingOutcomeValue = 'successful' | 'rescheduled' | 'cancelled' | 'no_show' | 'other';
@@ -421,7 +422,8 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
             type: 'Meeting' as const,
             status,
             date: dateStr,
-            notes: stripScheduledFollowUpId(r.notes || (r as { completionNotes?: string }).completionNotes || ''),
+            notes: stripScheduledFollowUpId(r.notes || ''),
+            completionNotes: String((r as { completionNotes?: string }).completionNotes || '').trim(),
             meetingLink: (r as { meetingLink?: string }).meetingLink || '',
             createdBy: creatorRaw,
             createdAt: linkedFollowUp?.createdAt || r.createdAt,
@@ -977,6 +979,7 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
                 <MeetingLeadFacts
                   lead={linked}
                   meetingNotes={meeting.notes}
+                  endNotes={meeting.completionNotes}
                   onOpenFollowUps={
                     onSelectLead
                       ? (lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)

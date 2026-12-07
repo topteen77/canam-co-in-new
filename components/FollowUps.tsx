@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import type { Lead, FollowUp } from '../types';
 import { AGENT_CATEGORIES } from '../types';
 import { Modal } from './Modal';
@@ -10,7 +10,43 @@ import { CustomDateTimePicker } from './CustomDateTimePicker';
 import { UserFilterOptions } from './UserFilterOptions';
 import { isInactiveUser } from '../utils/userSelect';
 import { identityMatchesUser } from '../utils/leadPermissions';
+import { parseMeetingNotesMeta } from './MeetingLeadFacts';
 
+
+function ClampedNote({ label, text }: { label?: string; text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const value = String(text || '').trim();
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded || !value) return;
+    setCanExpand(el.scrollHeight > el.clientHeight + 2);
+  }, [value, expanded]);
+
+  if (!value) return null;
+  return (
+    <div>
+      {label ? (
+        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</p>
+      ) : null}
+      <p ref={ref} className={`fu-card-notes ${expanded ? '' : 'line-clamp-2'}`}>{value}</p>
+      {(canExpand || expanded) ? (
+        <button
+          type="button"
+          className="mt-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
+          onClick={(event) => {
+            event.stopPropagation();
+            setExpanded((open) => !open);
+          }}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 interface FollowUpsProps {
   leads: Lead[];
@@ -53,8 +89,20 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     to: string;
   }>({ from: '', to: '' });
 
+  const [appliedFilters, setAppliedFilters] = useState({
+    user: 'all',
+    category: 'all',
+    type: 'all',
+    agency: '',
+    search: '',
+    dateFrom: '',
+    dateTo: '',
+    updatedFrom: '',
+    updatedTo: '',
+  });
+
   // Sort by filter
-  const [sortBy, setSortBy] = useState<'date' | 'type' | 'status' | 'agency' | 'assignedTo' | 'lastUpdated'>('lastUpdated');
+  const [sortBy, setSortBy] = useState<'date' | 'type' | 'status' | 'agency' | 'assignedTo' | 'lastUpdated' | 'agentTier'>('lastUpdated');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
   // Edit modal state
@@ -111,6 +159,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
           // Apply follow-up type filter
           if (parsedFilters.followUpType) {
             setTypeFilter(parsedFilters.followUpType);
+            setAppliedFilters((prev) => ({ ...prev, type: parsedFilters.followUpType }));
           }
 
           // Apply follow-up status filter
@@ -155,7 +204,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
   // Reset pagination when filters or tab change
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, userFilter, agencyCategoryFilter, typeFilter, agencyNameFilter, searchTerm, dateRangeFilter, lastUpdatedRangeFilter, dateFilter]);
+  }, [activeTab, appliedFilters, dateFilter]);
 
 
   // Function to ensure follow-up has proper timestamps
@@ -238,6 +287,15 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
           const bLastUpdate = b.updatedAt || b.createdAt || b.date;
           comparison = new Date(aLastUpdate).getTime() - new Date(bLastUpdate).getTime();
           break;
+        case 'agentTier': {
+          const rank = (leadId: string) => {
+            const category = String(leads.find((lead) => lead.id === leadId)?.agentCategory || '');
+            const index = AGENT_CATEGORIES.indexOf(category as typeof AGENT_CATEGORIES[number]);
+            return index === -1 ? AGENT_CATEGORIES.length : index;
+          };
+          comparison = rank(a.leadId) - rank(b.leadId);
+          break;
+        }
         default:
           comparison = 0;
       }
@@ -306,26 +364,26 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
       const leadForFilter = followUp.leadId ? leads.find(l => l.id === followUp.leadId) : undefined;
       const effectiveAssignee = followUp.assignedTo || leadForFilter?.accountManager || '';
       const userMatches =
-        userFilter === 'all' ||
-        (userFilter === 'unassigned' && !String(effectiveAssignee).trim()) ||
-        (userFilter !== 'unassigned' && (
-          (followUp.assignedTo && followUp.assignedTo.toLowerCase().includes(userFilter.toLowerCase())) ||
-          (leadForFilter?.createdBy?.toLowerCase().includes(userFilter.toLowerCase()))
+        appliedFilters.user === 'all' ||
+        (appliedFilters.user === 'unassigned' && !String(effectiveAssignee).trim()) ||
+        (appliedFilters.user !== 'unassigned' && (
+          (followUp.assignedTo && followUp.assignedTo.toLowerCase().includes(appliedFilters.user.toLowerCase())) ||
+          (leadForFilter?.createdBy?.toLowerCase().includes(appliedFilters.user.toLowerCase()))
         ));
 
       // Agency Category filter
-      const agencyCategoryMatches = agencyCategoryFilter === 'all' ||
-        (followUp.leadId && leads.find(l => l.id === followUp.leadId)?.agentCategory === agencyCategoryFilter);
+      const agencyCategoryMatches = appliedFilters.category === 'all' ||
+        (followUp.leadId && leads.find(l => l.id === followUp.leadId)?.agentCategory === appliedFilters.category);
 
       // Type filter
-      const typeMatches = typeFilter === 'all' || followUp.type.toLowerCase() === typeFilter.toLowerCase();
+      const typeMatches = appliedFilters.type === 'all' || followUp.type.toLowerCase() === appliedFilters.type.toLowerCase();
 
       // Agency/Agent Name filter
-      const agencyNameMatches = !agencyNameFilter ||
-        (followUp.agencyName || '').toLowerCase().includes(agencyNameFilter.toLowerCase());
+      const agencyNameMatches = !appliedFilters.agency ||
+        (followUp.agencyName || '').toLowerCase().includes(appliedFilters.agency.toLowerCase());
 
       // Free-text search across follow-up record fields
-      const needle = searchTerm.trim().toLowerCase();
+      const needle = appliedFilters.search.trim().toLowerCase();
       const searchMatches = !needle || (() => {
         const lead = followUp.leadId ? leads.find((l) => l.id === followUp.leadId) : undefined;
         const haystack = [
@@ -347,28 +405,28 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
       })();
 
       // Date Range filter
-      const dateRangeMatches = !dateRangeFilter.from || !dateRangeFilter.to ||
+      const dateRangeMatches = (!appliedFilters.dateFrom && !appliedFilters.dateTo) ||
         (() => {
           const followUpDate = new Date(followUp.date);
           if (Number.isNaN(followUpDate.getTime())) {
             return false;
           }
 
-          const fromDate = new Date(dateRangeFilter.from);
-          const toDate = new Date(dateRangeFilter.to);
+          const fromDate = appliedFilters.dateFrom ? new Date(appliedFilters.dateFrom) : null;
+          const toDate = appliedFilters.dateTo ? new Date(appliedFilters.dateTo) : null;
 
-          if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+          if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
             return false;
           }
 
-          fromDate.setHours(0, 0, 0, 0);
-          toDate.setHours(23, 59, 59, 999);
+          if (fromDate) fromDate.setHours(0, 0, 0, 0);
+          if (toDate) toDate.setHours(23, 59, 59, 999);
 
-          return followUpDate >= fromDate && followUpDate <= toDate;
+          return (!fromDate || followUpDate >= fromDate) && (!toDate || followUpDate <= toDate);
         })();
 
       // Last Updated Range filter
-      const lastUpdatedMatches = !lastUpdatedRangeFilter.from || !lastUpdatedRangeFilter.to ||
+      const lastUpdatedMatches = (!appliedFilters.updatedFrom && !appliedFilters.updatedTo) ||
         (() => {
           const lastUpdateDateStr = followUp.updatedAt || followUp.createdAt || followUp.date;
           const lastUpdateDate = new Date(lastUpdateDateStr);
@@ -376,22 +434,22 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
             return false;
           }
 
-          const fromDate = new Date(lastUpdatedRangeFilter.from);
-          const toDate = new Date(lastUpdatedRangeFilter.to);
+          const fromDate = appliedFilters.updatedFrom ? new Date(appliedFilters.updatedFrom) : null;
+          const toDate = appliedFilters.updatedTo ? new Date(appliedFilters.updatedTo) : null;
 
-          if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+          if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
             return false;
           }
 
-          fromDate.setHours(0, 0, 0, 0);
-          toDate.setHours(23, 59, 59, 999);
+          if (fromDate) fromDate.setHours(0, 0, 0, 0);
+          if (toDate) toDate.setHours(23, 59, 59, 999);
 
-          return lastUpdateDate >= fromDate && lastUpdateDate <= toDate;
+          return (!fromDate || lastUpdateDate >= fromDate) && (!toDate || lastUpdateDate <= toDate);
         })();
 
       return userMatches && agencyCategoryMatches && typeMatches && agencyNameMatches && searchMatches && dateRangeMatches && lastUpdatedMatches;
     });
-  }, [filteredFollowUps, userFilter, agencyCategoryFilter, typeFilter, agencyNameFilter, searchTerm, dateRangeFilter, lastUpdatedRangeFilter, leads]);
+  }, [filteredFollowUps, appliedFilters, leads]);
 
   // Planned follow-ups (simplified)
   const plannedFollowUps = useMemo(() => {
@@ -447,6 +505,30 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
   }, [allFollowUpsFiltered, plannedFollowUps, completedFollowUps]);
 
   // Handle follow-up status update
+  const applySearch = () => {
+    setAppliedFilters({
+      user: userFilter,
+      category: agencyCategoryFilter,
+      type: typeFilter,
+      agency: agencyNameFilter,
+      search: searchTerm,
+      dateFrom: dateRangeFilter.from,
+      dateTo: dateRangeFilter.to,
+      updatedFrom: lastUpdatedRangeFilter.from,
+      updatedTo: lastUpdatedRangeFilter.to,
+    });
+    setCurrentPage(1);
+  };
+
+  const sortByAgentTier = () => {
+    if (sortBy === 'agentTier') {
+      setSortOrder((order) => (order === 'asc' ? 'desc' : 'asc'));
+      return;
+    }
+    setSortBy('agentTier');
+    setSortOrder('asc');
+  };
+
   const handleUpdateFollowUpStatus = async (leadId: string, followUpId: string, newStatus: 'Planned' | 'Done') => {
     if (!onUpdateLead) return;
 
@@ -932,16 +1014,21 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {userFilter !== 'all' && (
+                      {appliedFilters.user !== 'all' && (
                         <span className="lead-chip bg-sky-50 text-sky-800 border-sky-200">
-                          User: {userFilter === 'unassigned' ? 'Unassigned' : getUserDisplayName(userFilter)}
+                          User: {appliedFilters.user === 'unassigned' ? 'Unassigned' : getUserDisplayName(appliedFilters.user)}
                         </span>
                       )}
-                      {agencyCategoryFilter !== 'all' && (
-                        <span className="lead-chip bg-amber-50 text-amber-800 border-amber-200">Category: {agencyCategoryFilter}</span>
+                      {appliedFilters.category !== 'all' && (
+                        <span className="lead-chip bg-amber-50 text-amber-800 border-amber-200">Category: {appliedFilters.category}</span>
                       )}
-                      {typeFilter !== 'all' && (
-                        <span className="lead-chip bg-emerald-50 text-emerald-800 border-emerald-200">Type: {typeFilter}</span>
+                      {appliedFilters.type !== 'all' && (
+                        <span className="lead-chip bg-emerald-50 text-emerald-800 border-emerald-200">Type: {appliedFilters.type}</span>
+                      )}
+                      {sortBy === 'agentTier' && (
+                        <span className="lead-chip bg-indigo-50 text-indigo-800 border-indigo-200">
+                          Sorted by agent tier
+                        </span>
                       )}
                       {activeTab === 'completed' && (
                         <span className="lead-chip bg-violet-50 text-violet-800 border-violet-200">
@@ -961,6 +1048,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           placeholder="Search notes, agency, type, assignee…"
                           value={searchTerm}
                           onChange={(e) => setSearchTerm(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') applySearch(); }}
                         />
                       </div>
 
@@ -1024,6 +1112,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           placeholder="Search name..."
                           value={agencyNameFilter}
                           onChange={(e) => setAgencyNameFilter(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') applySearch(); }}
                         />
                       </div>
 
@@ -1083,7 +1172,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           <select
                             id="fu-sort-filter"
                             value={sortBy}
-                            onChange={(e) => setSortBy(e.target.value as 'date' | 'type' | 'status' | 'agency' | 'assignedTo' | 'lastUpdated')}
+                            onChange={(e) => setSortBy(e.target.value as 'date' | 'type' | 'status' | 'agency' | 'assignedTo' | 'lastUpdated' | 'agentTier')}
                             className="flex-1"
                           >
                             <option value="date">Date</option>
@@ -1092,6 +1181,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                             <option value="agency">Agency</option>
                             <option value="assignedTo">Assigned To</option>
                             <option value="lastUpdated">Last Updated Date</option>
+                            <option value="agentTier">Agent tier</option>
                           </select>
                           <button
                             type="button"
@@ -1101,6 +1191,24 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                             aria-label={`Sort ${sortOrder === 'asc' ? 'descending' : 'ascending'}`}
                           >
                             {sortOrder === 'asc' ? '↑' : '↓'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={sortByAgentTier}
+                            className={`app-icon-btn px-3 whitespace-nowrap rounded-lg border bg-white hover:bg-slate-50 ${
+                              sortBy === 'agentTier'
+                                ? 'border-indigo-400 text-indigo-800'
+                                : 'border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            Agent tier
+                          </button>
+                          <button
+                            type="button"
+                            onClick={applySearch}
+                            className="app-icon-btn px-3 whitespace-nowrap rounded-lg border border-indigo-500 bg-white text-indigo-700 hover:bg-indigo-50"
+                          >
+                            Search Now
                           </button>
                         </div>
                       </div>
@@ -1144,6 +1252,17 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           setSearchTerm('');
                           setDateRangeFilter({ from: '', to: '' });
                           setLastUpdatedRangeFilter({ from: '', to: '' });
+                          setAppliedFilters({
+                            user: 'all',
+                            category: 'all',
+                            type: 'all',
+                            agency: '',
+                            search: '',
+                            dateFrom: '',
+                            dateTo: '',
+                            updatedFrom: '',
+                            updatedTo: '',
+                          });
                         }}
                         className="bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200"
                         title="Clear all filters"
@@ -1187,9 +1306,8 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                         const assignedUser = lead?.accountManager || followUp.assignedTo;
                         const assignedName = assignedUser ? formatPersonWithEmail(assignedUser) : null;
                         const isOverdue = new Date(followUp.date) < new Date() && followUp.status === 'Planned';
-                        const notesPreview = followUp.notes
-                          ? (followUp.notes.length > 140 ? `${followUp.notes.slice(0, 140)}…` : followUp.notes)
-                          : null;
+                        const isMeetingNote = String(followUp.type || '').toLowerCase() === 'meeting';
+                        const notesMeta = isMeetingNote ? parseMeetingNotesMeta(followUp.notes || '') : null;
                         const updatedAt = formatDate(ensureFollowUpTimestamps({ ...followUp }).updatedAt);
 
                         return (
@@ -1238,8 +1356,13 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                               )}
                             </div>
 
-                            {notesPreview ? (
-                              <p className="fu-card-notes">{notesPreview}</p>
+                            {notesMeta && (notesMeta.startNote || notesMeta.endNote) ? (
+                              <div className="mt-2 space-y-1.5">
+                                <ClampedNote label="Start note" text={notesMeta.startNote} />
+                                <ClampedNote label="End note" text={notesMeta.endNote} />
+                              </div>
+                            ) : followUp.notes ? (
+                              <ClampedNote text={followUp.notes} />
                             ) : (
                               <p className="fu-card-notes text-slate-400 italic">No notes</p>
                             )}

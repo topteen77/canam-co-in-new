@@ -518,10 +518,10 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
     const factsNotes = [
       meeting.meetingDuration ? `Duration: ${meeting.meetingDuration} min.` : '',
       displayNotes,
-      String(meeting.completionNotes || '').trim(),
     ]
       .filter(Boolean)
       .join('\n');
+    const endNotes = String(meeting.completionNotes || '').trim();
     const linkedLead = findLeadForMeeting(leads, meeting.leadId, meeting.leadName);
     const openFollowUps = onSelectLead
       ? (lead: Lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)
@@ -605,6 +605,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
             <MeetingLeadFacts
               lead={linkedLead}
               meetingNotes={factsNotes}
+              endNotes={endNotes}
               meetingOutcome={outcomeValue}
               onOpenFollowUps={openFollowUps}
             />
@@ -968,10 +969,10 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                   meetingNotes={[
                     selectedMeeting.meetingDuration ? `Duration: ${selectedMeeting.meetingDuration} min.` : '',
                     stripScheduledFollowUpId(selectedMeeting.notes),
-                    String(selectedMeeting.completionNotes || '').trim(),
                   ]
                     .filter(Boolean)
                     .join('\n')}
+                  endNotes={String(selectedMeeting.completionNotes || '').trim()}
                   meetingOutcome={resolveOutcome(selectedMeeting)}
                   onOpenFollowUps={
                     onSelectLead

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { FollowUp, Lead } from '../types';
 import { getUserDisplayName } from '../utils/dataCleaning';
 
@@ -68,12 +68,37 @@ function latestPastFollowUp(lead: Lead): FollowUp | null {
   return best;
 }
 
+function isEndNoteLine(line: string): boolean {
+  return /^(remarks(\s*\d+)?|end\s*notes?|outcome\s*comments?)\b/i.test(line)
+    || /^rescheduled\b/i.test(line)
+    || /^outcome\s*:/i.test(line);
+}
+
+/** First block is the start note. Remarks / outcome / reschedule lines are the end note. */
+export function splitStartAndEndNotes(text: string): { startNote: string; endNote: string } {
+  const lines = String(text || '')
+    .replace(/^Notes:\s*/i, '')
+    .split(/\n+/)
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
+    .filter(Boolean);
+  const start: string[] = [];
+  const end: string[] = [];
+  let inEnd = false;
+  for (const line of lines) {
+    if (!inEnd && isEndNoteLine(line)) inEnd = true;
+    if (inEnd) end.push(line);
+    else start.push(line);
+  }
+  return { startNote: start.join('\n').trim(), endNote: end.join('\n').trim() };
+}
+
 /** Split packed meeting notes into AM/Admin-facing highlight fields. */
-export function parseMeetingNotesMeta(notes: string): {
+export function parseMeetingNotesMeta(notes: string, explicitEndNotes = ''): {
   durationLabel: string;
   rescheduleReason: string;
   outcomeLine: string;
-  freeNotes: string;
+  startNote: string;
+  endNote: string;
 } {
   let text = String(notes || '').trim();
   let durationLabel = '';
@@ -86,25 +111,65 @@ export function parseMeetingNotesMeta(notes: string): {
     text = text.replace(durationMatch[0], ' ').trim();
   }
 
-  const rescheduleMatch = text.match(/Rescheduled\s*\(([^)]+)\)\s*:\s*([^\n]+)/i);
-  if (rescheduleMatch) {
-    rescheduleReason = String(rescheduleMatch[2] || '').trim();
-    text = text.replace(rescheduleMatch[0], ' ').trim();
-  } else {
-    const outcomeMatch = text.match(/Outcome:\s*([^\n]+)/i);
-    if (outcomeMatch) {
-      outcomeLine = String(outcomeMatch[1] || '').trim();
-      text = text.replace(outcomeMatch[0], ' ').trim();
-    }
+  const rescheduleMatches = [...text.matchAll(/Rescheduled\s*\(([^)]+)\)\s*:\s*([^\n]+)/gi)];
+  if (rescheduleMatches.length) {
+    rescheduleReason = rescheduleMatches.map((match) => String(match[2] || '').trim()).filter(Boolean).join('\n');
+    text = text.replace(/Rescheduled\s*\([^)]+\)\s*:\s*[^\n]+/gi, ' ').trim();
+  }
+  const outcomeMatch = text.match(/Outcome:\s*([^\n]+)/i);
+  if (outcomeMatch) {
+    outcomeLine = String(outcomeMatch[1] || '').trim();
+    text = text.replace(outcomeMatch[0], ' ').trim();
   }
 
-  const freeNotes = text
-    .replace(/^Notes:\s*/i, '')
-    .replace(/\n{2,}/g, '\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
+  const split = splitStartAndEndNotes(text);
+  const extraEnd = String(explicitEndNotes || '').trim();
+  const endParts = [split.endNote, extraEnd].filter(Boolean);
+  return {
+    durationLabel,
+    rescheduleReason,
+    outcomeLine,
+    startNote: split.startNote,
+    endNote: endParts.join('\n').trim(),
+  };
+}
 
-  return { durationLabel, rescheduleReason, outcomeLine, freeNotes };
+function NoteClamp({ label, text }: { label: string; text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const value = String(text || '').trim();
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded || !value) return;
+    setCanExpand(el.scrollHeight > el.clientHeight + 2);
+  }, [value, expanded]);
+
+  if (!value) return null;
+  return (
+    <div>
+      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</p>
+      <p
+        ref={ref}
+        className={`mt-0.5 text-sm font-medium text-slate-800 whitespace-pre-wrap break-words ${expanded ? '' : 'line-clamp-2'}`}
+      >
+        {value}
+      </p>
+      {(canExpand || expanded) ? (
+        <button
+          type="button"
+          className="mt-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900"
+          onClick={(event) => {
+            event.stopPropagation();
+            setExpanded((open) => !open);
+          }}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 function Badge({ value, tone }: { value: string; tone: string }) {
@@ -145,10 +210,12 @@ export function findLeadForMeeting(
 export const MeetingLeadFacts: React.FC<{
   lead?: Lead | null;
   meetingNotes?: string;
+  /** End-of-meeting comments, kept separate from the start note. */
+  endNotes?: string;
   /** Check-in / completion outcome shown beside Duration. */
   meetingOutcome?: string;
   onOpenFollowUps?: (lead: Lead) => void;
-}> = ({ lead, meetingNotes, meetingOutcome, onOpenFollowUps }) => {
+}> = ({ lead, meetingNotes, endNotes, meetingOutcome, onOpenFollowUps }) => {
   if (!lead) return null;
 
   const followUps = safeFollowUps(lead);
@@ -171,7 +238,7 @@ export const MeetingLeadFacts: React.FC<{
   const phoneForCall = pocPhone || (looksLikePhone(pocNameRaw) ? pocNameRaw : '');
   const statusTone = STATUS_COLORS[status] || 'bg-gray-100 text-gray-800 border-gray-200';
   const tierTone = TIER_COLORS[tier] || 'bg-gray-100 text-gray-800 border-gray-200';
-  const notesMeta = parseMeetingNotesMeta(meetingNotes || '');
+  const notesMeta = parseMeetingNotesMeta(meetingNotes || '', endNotes || '');
   const outcomeLabel = String(meetingOutcome || notesMeta.outcomeLine || '')
     .trim()
     .replace(/_/g, ' ')
@@ -180,7 +247,8 @@ export const MeetingLeadFacts: React.FC<{
     notesMeta.durationLabel
     || notesMeta.rescheduleReason
     || outcomeLabel
-    || notesMeta.freeNotes
+    || notesMeta.startNote
+    || notesMeta.endNote
   );
   const canOpenFollowUps = followUpCount > 0 && typeof onOpenFollowUps === 'function';
 
@@ -292,12 +360,10 @@ export const MeetingLeadFacts: React.FC<{
               <p className="mt-0.5 text-sm font-medium text-slate-400">—</p>
             </div>
           ) : null}
-          {notesMeta.freeNotes ? (
-            <div className="bg-white px-3 py-2.5 sm:col-span-3">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Notes</p>
-              <p className="mt-0.5 text-sm font-medium text-slate-800 whitespace-pre-wrap break-words">
-                {notesMeta.freeNotes}
-              </p>
+          {(notesMeta.startNote || notesMeta.endNote) ? (
+            <div className="bg-white px-3 py-2.5 sm:col-span-3 space-y-2.5">
+              <NoteClamp label="Start note" text={notesMeta.startNote} />
+              <NoteClamp label="End note" text={notesMeta.endNote} />
             </div>
           ) : null}
         </div>
