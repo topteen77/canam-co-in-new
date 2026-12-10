@@ -18,10 +18,10 @@ import {
 import { CustomDateTimePicker } from './CustomDateTimePicker';
 import { activeTeamMembers, isTeamCalendarLead, teamMemberEmails } from '../utils/teamCalendar';
 
-/** Admin / SubAdmin can browse all agencies (mine first, then others). AM sees only own. */
+/** Only an admin login can search every agency. Other roles stay on their own partners. */
 function canBrowseAllPartners(role?: string | null): boolean {
   const value = String(role || '').trim();
-  return ['Admin', 'SuperAdmin', 'superadmin', 'SubAdmin'].includes(value);
+  return ['Admin', 'SuperAdmin', 'superadmin'].includes(value);
 }
 
 /** Direct partner only: logged-in user must be the lead's Account Manager. */

@@ -1608,9 +1608,14 @@ lostReasonMasterService.ensureLostReasonMasterTables()
 leadsService.ensureLostReasonColumn()
   .then((result) => {
     console.log(result?.created ? '✅ leads.lostReason column added' : '✅ leads.lostReason column ready');
+    return leadsService.ensureLeadLookupIndexes();
+  })
+  .then((result) => {
+    const created = result?.created || [];
+    console.log(created.length ? `✅ Lead lookup indexes added: ${created.join(', ')}` : '✅ Lead lookup indexes ready');
   })
   .catch((err) => {
-    console.error('⚠️ Could not ensure leads.lostReason column:', err.message);
+    console.error('⚠️ Could not prepare lead lookup indexes:', err.message);
   });
 
 loadMailchimpSettings().then(() => {

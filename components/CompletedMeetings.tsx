@@ -10,12 +10,15 @@ import {
 } from '../utils/scheduledMeeting';
 import { findLeadForMeeting, MeetingLeadFacts } from './MeetingLeadFacts';
 import { LEAD_FOCUS } from '../utils/leadFocus';
+import { meetingCheckInBelongsToUser } from '../utils/userDataScope';
+import { SimplePagination } from './SimplePagination';
 
 interface CompletedMeetingsProps {
   meetingCheckIns: MeetingCheckInRecord[];
   leads: Lead[];
   currentUser: string | null;
-  availableUsers: Array<{ id: string, name: string, email: string, role: string }>;
+  isAdmin?: boolean;
+  availableUsers: Array<{ id: string, name: string, email: string, role: string, status?: string }>;
   /** Calendar date selected on Meetings page — highlight matching cards in open threads. */
   highlightDate?: Date | null;
   /** Shared Agent filter from agenda — filter completed meetings by client/agency name. */
@@ -49,6 +52,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   meetingCheckIns,
   leads,
   currentUser,
+  isAdmin = false,
   availableUsers,
   highlightDate = null,
   agentNameFilter = '',
@@ -65,6 +69,8 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   });
 
   const [showFilters, setShowFilters] = useState(false);
+  const [meetingPage, setMeetingPage] = useState(1);
+  const [meetingsPerPage, setMeetingsPerPage] = useState(10);
   const [selectedMeeting, setSelectedMeeting] = useState<MeetingCheckInRecord | null>(null);
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
@@ -75,10 +81,16 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   const [outcomeDraft, setOutcomeDraft] = useState('');
   const [outcomeSaving, setOutcomeSaving] = useState(false);
 
+  // Non-admins only ever see their own check-ins. Date, lead, and search filters narrow that set.
+  const scopedCheckIns = useMemo(() => {
+    const safeCheckIns = Array.isArray(meetingCheckIns) ? meetingCheckIns : [];
+    if (isAdmin) return safeCheckIns;
+    return safeCheckIns.filter((meeting) => meetingCheckInBelongsToUser(meeting, currentUser, availableUsers));
+  }, [meetingCheckIns, isAdmin, currentUser, availableUsers]);
+
   // Filter and sort completed meetings
   const filteredMeetings = useMemo(() => {
-    // 🟢 SAFE FIX: Ensure we have an array
-    const safeCheckIns = Array.isArray(meetingCheckIns) ? meetingCheckIns : [];
+    const safeCheckIns = scopedCheckIns;
 
     return safeCheckIns
       .filter(meeting => {
@@ -102,8 +114,8 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
           if (!isNaN(meetingDate.getTime()) && meetingDate > toDate) return false;
         }
 
-        // User filtering
-        if (filters.user && meeting.username !== filters.user) return false;
+        // User filtering. Non-admins are already limited to their own check-ins.
+        if (isAdmin && filters.user && meeting.username !== filters.user) return false;
 
         // Shared agenda Agent (client) filter
         if (agentNameFilter) {
@@ -187,7 +199,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
         // Sort descending (most recent first)
         return timeB - timeA;
       });
-  }, [meetingCheckIns, filters, localOutcomes, agentNameFilter, leads]);
+  }, [scopedCheckIns, filters, localOutcomes, agentNameFilter, leads, isAdmin]);
 
   const getMeetingSortTime = (meeting: MeetingCheckInRecord): number => {
     if (meeting.checkOutTime && meeting.checkOutTime.trim() !== '') {
@@ -243,6 +255,15 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
     }).sort((a, b) => getMeetingSortTime(b.primary) - getMeetingSortTime(a.primary));
   }, [filteredMeetings]);
 
+  useEffect(() => {
+    setMeetingPage(1);
+  }, [filters, agentNameFilter, highlightDate, meetingsPerPage]);
+
+  const meetingPageCount = Math.max(1, Math.ceil(meetingThreads.length / meetingsPerPage) || 1);
+  const safeMeetingPage = Math.min(meetingPage, meetingPageCount);
+  const meetingPageStart = (safeMeetingPage - 1) * meetingsPerPage;
+  const visibleMeetingThreads = meetingThreads.slice(meetingPageStart, meetingPageStart + meetingsPerPage);
+
   const highlightDateKey = highlightDate ? localDateKey(highlightDate) : '';
 
   // Auto-open client threads that contain a meeting on the calendar-selected date
@@ -263,13 +284,13 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   }, [highlightDateKey, meetingThreads]);
 
   // Get unique values for filter dropdowns safely — include check-in-only names so none are missing
-  const uniqueUsers = [...new Set((Array.isArray(meetingCheckIns) ? meetingCheckIns : []).map(m => m.username).filter(Boolean))];
+  const uniqueUsers = [...new Set(scopedCheckIns.map(m => m.username).filter(Boolean))];
 
   const uniqueLeadOptions = useMemo(() => {
     const byId = new Map<string, { value: string; label: string }>();
     const byName = new Map<string, { value: string; label: string }>();
     const safeLeads = Array.isArray(leads) ? leads : [];
-    const safeCheckIns = Array.isArray(meetingCheckIns) ? meetingCheckIns : [];
+    const safeCheckIns = scopedCheckIns;
 
     safeLeads.forEach((lead) => {
       if (!safeCheckIns.some((m) => String(m.leadId || '') === String(lead.id))) return;
@@ -291,9 +312,9 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
     });
 
     return [...byId.values(), ...byName.values()].sort((a, b) => a.label.localeCompare(b.label));
-  }, [leads, meetingCheckIns]);
+  }, [leads, scopedCheckIns]);
 
-  const uniqueOutcomes = [...new Set((Array.isArray(meetingCheckIns) ? meetingCheckIns : []).map(m => m.meetingOutcome).filter(Boolean))];
+  const uniqueOutcomes = [...new Set(scopedCheckIns.map(m => m.meetingOutcome).filter(Boolean))];
 
   const clearFilters = () => {
     setFilters({
@@ -737,12 +758,12 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full font-semibold text-sm">
-            Total: {(Array.isArray(meetingCheckIns) ? meetingCheckIns : []).filter(m => {
+            Total: {scopedCheckIns.filter(m => {
               const hasCheckOutTime = m.checkOutTime && m.checkOutTime.trim() !== '';
               return m.meetingStatus === 'completed' || hasCheckOutTime;
             }).length}
           </span>
-          {filteredMeetings.length !== (Array.isArray(meetingCheckIns) ? meetingCheckIns : []).filter(m => {
+          {filteredMeetings.length !== scopedCheckIns.filter(m => {
             const hasCheckOutTime = m.checkOutTime && m.checkOutTime.trim() !== '';
             return m.meetingStatus === 'completed' || hasCheckOutTime;
           }).length && (
@@ -788,17 +809,29 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
               />
             </div>
 
-            <SearchableFilterSelect
-              label="User"
-              value={filters.user}
-              onChange={(user) => setFilters((prev) => ({ ...prev, user }))}
-              allLabel="All Users"
-              placeholder="Search users…"
-              options={uniqueUsers.map((user) => ({
-                value: user,
-                label: getUserDisplayName(user),
-              }))}
-            />
+            {isAdmin ? (
+              <SearchableFilterSelect
+                label="User"
+                value={filters.user}
+                onChange={(user) => setFilters((prev) => ({ ...prev, user }))}
+                allLabel="All Users"
+                placeholder="Search users…"
+                options={uniqueUsers.map((user) => ({
+                  value: user,
+                  label: getUserDisplayName(user),
+                }))}
+              />
+            ) : (
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">User</label>
+                <input
+                  value={currentUser ? getUserDisplayName(currentUser) : 'Your meetings'}
+                  readOnly
+                  aria-readonly="true"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md bg-slate-50 text-slate-700"
+                />
+              </div>
+            )}
 
             <SearchableFilterSelect
               label="Lead"
@@ -859,7 +892,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
             <p className="text-slate-500">Try adjusting your filters or check back later for new meetings.</p>
           </div>
         ) : (
-          meetingThreads.map((thread) => {
+          visibleMeetingThreads.map((thread) => {
             const isExpanded = Boolean(expandedThreads[thread.key]);
             const hasThread = thread.others.length > 0;
             const primaryIsSelectedDay = Boolean(
@@ -925,6 +958,18 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
               </div>
             );
           })
+        )}
+        {meetingThreads.length > 0 && (
+          <SimplePagination
+            currentPage={safeMeetingPage}
+            totalPages={meetingPageCount}
+            totalItems={meetingThreads.length}
+            itemsPerPage={meetingsPerPage}
+            onPageChange={setMeetingPage}
+            onItemsPerPageChange={setMeetingsPerPage}
+            startIndex={meetingPageStart}
+            endIndex={meetingPageStart + visibleMeetingThreads.length}
+          />
         )}
       </div>
 

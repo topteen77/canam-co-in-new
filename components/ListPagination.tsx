@@ -55,15 +55,17 @@ export const ListPagination: React.FC<ListPaginationProps> = ({
             <div className="flex items-center gap-2">
               <label className="text-sm font-medium text-slate-700">Show:</label>
               <select
-                value={itemsPerPage}
-                onChange={(e) => onItemsPerPageChange(Number(e.target.value))}
+                value={itemsPerPage >= 1000000 ? 'all' : itemsPerPage}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  onItemsPerPageChange(next === 'all' ? 1000000 : Number(next));
+                }}
                 className="px-3 py-1 border border-slate-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 text-sm"
               >
-                <option value={5}>5 per page</option>
-                <option value={10}>10 per page</option>
-                <option value={25}>25 per page</option>
-                <option value={50}>50 per page</option>
-                <option value={100}>100 per page</option>
+                <option value={10}>10</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value="all">All</option>
               </select>
             </div>
             

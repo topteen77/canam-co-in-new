@@ -842,10 +842,10 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
       <div className="w-full bg-gradient-to-br from-blue-50 to-indigo-50 px-3 sm:px-4 pt-2 pb-3 sm:pb-4">
         {/* Lead Details Tab */}
         {activeTab === 'details' && (
-          <div className="space-y-4">
-            {/* Lead Information */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {/* Basic Information */}
+          <>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+            <div className="space-y-4">
+{/* Basic Information */}
               <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
                 <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
                   📋 Basic Information
@@ -911,56 +911,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                 </div>
               </div>
 
-              <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200 lg:col-span-2">
-                <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
-                  ⭐ Agent Category
-                </h3>
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1">⭐ Agent Category</label>
-                    {isEditing ? (
-                      <select
-                        value={editData.agentCategory || lead.agentCategory}
-                        onChange={(e) => setEditData(prev => ({ ...prev, agentCategory: e.target.value as any }))}
-                        className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
-                      >
-                        <option value="Beginner">Beginner</option>
-                        <option value="Bronze">Bronze</option>
-                        <option value="Silver">Silver</option>
-                        <option value="Gold">Gold</option>
-                        <option value="Diamond">Diamond</option>
-                        <option value="Platinum">Platinum</option>
-                      </select>
-                    ) : (
-                      <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.agentCategory}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1">🌍 Country Interest (Highest to Lowest)</label>
-                    {isEditing ? (
-                      <CountryInterestSelector
-                        value={editData.countryInterest || displayCountryInterest}
-                        onChange={(countries) => setEditData(prev => ({ ...prev, countryInterest: countries }))}
-                      />
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {displayCountryInterest.map((country, idx) => {
-                          return (
-                            <span key={idx} className="flex items-center gap-1 px-2 py-1 bg-indigo-50 border border-indigo-100 rounded text-sm" title={country}>
-                              <CountryFlag country={country} />
-                              <span className="text-xs font-medium text-indigo-700">{country}</span>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Assignment Information */}
+{/* Assignment Information */}
             <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
               <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
                 👥 Assignment
@@ -1027,8 +978,230 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                 ))}
               </div>
             </div>
+            </div>
+            <div className="lg:col-span-2 space-y-4">
+{/* Contact Information */}
+            {wrapField(
+              activeHighlightField === 'phone'
+                ? 'phone'
+                : activeHighlightField === 'city'
+                  ? 'city'
+                  : 'contact',
+              (
+            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
+              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
+                📞 Contact Information
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* 🟢 SAFE FIX: Ensure lead.contacts is an array */}
+                {(Array.isArray(lead.contacts) ? lead.contacts : []).map((contact, index) => (
+                  <div key={index} className="bg-gradient-to-br from-blue-50 to-indigo-50 p-3 rounded-lg border border-blue-200">
+                    <div className="flex justify-between items-start mb-2">
+                      <div>
+                        <p className={`inline-flex mb-1 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide rounded-full ${
+                          index === 0
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {index === 0 ? 'Primary contact' : index === 1 ? 'Secondary contact' : `Contact ${index + 1}`}
+                        </p>
+                        <h4 className="text-sm font-bold text-slate-800">{contact.name}</h4>
+                        {contact.role && contact.role !== 'POC' && (
+                          <p className="text-xs font-medium text-indigo-700">{contact.role}</p>
+                        )}
+                      </div>
+                      {isEditing && (
+                        <button
+                          onClick={() => handleEditContact(contact)}
+                          className="inline-flex items-center justify-center h-7 px-2.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 shadow-sm transition-colors"
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-2 text-sm text-slate-700">
+                      <p
+                        data-lead-field={index === 0 ? 'phone' : undefined}
+                        className={`flex items-center gap-2 ${activeHighlightField === 'phone' && index === 0 ? 'font-semibold text-indigo-800' : ''}`}
+                      >
+                        📞 {contact.phone || '—'}
+                      </p>
+                      <p className="flex items-center gap-2">📧 {contact.email}</p>
+                      <p
+                        data-lead-field={index === 0 ? 'city' : undefined}
+                        className={`flex items-center gap-2 ${activeHighlightField === 'city' && index === 0 ? 'font-semibold text-indigo-800' : ''}`}
+                      >
+                        📍 {[contact.address, contact.city, contact.state, contact.country].map((part) => String(part || '').trim()).filter(Boolean).join(', ') || '—'}
+                      </p>
 
-            {/* Additional Information */}
+                      {/* Alternate Contact Details - Always show section */}
+                      <div className="mt-3 pt-2 border-t border-blue-200">
+                        <h5 className="text-xs font-bold text-slate-600 mb-2">🔄 Alternate Contact Details</h5>
+                        <div className="space-y-1">
+                          {contact.alternateMobile && contact.alternateMobile.trim() ? (
+                            <p className="flex items-center gap-2 text-xs">📱 Alt Mobile: {contact.alternateMobile}</p>
+                          ) : (
+                            <p className="flex items-center gap-2 text-xs text-slate-500">📱 Alt Mobile: Not provided</p>
+                          )}
+                          {contact.pocName && contact.pocName.trim() ? (
+                            <p className="flex items-center gap-2 text-xs">👤 POC Name: {contact.pocName}</p>
+                          ) : (
+                            <p className="flex items-center gap-2 text-xs text-slate-500">👤 POC Name: Not provided</p>
+                          )}
+                          {contact.pocDesignation && contact.pocDesignation.trim() ? (
+                            <p className="flex items-center gap-2 text-xs">💼 POC Designation: {contact.pocDesignation}</p>
+                          ) : (
+                            <p className="flex items-center gap-2 text-xs text-slate-500">💼 POC Designation: Not provided</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Add/Edit Contact Button */}
+              {isEditing && (
+                <div className="mt-4 flex justify-end">
+                  <button
+                    onClick={handleAddContact}
+                    className="inline-flex items-center justify-center h-9 px-4 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-sm transition-colors"
+                  >
+                    Add Contact
+                  </button>
+                </div>
+              )}
+            </div>
+            ))}
+
+<div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
+                <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
+                  ⭐ Agent Category
+                </h3>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">⭐ Agent Category</label>
+                    {isEditing ? (
+                      <select
+                        value={editData.agentCategory || lead.agentCategory}
+                        onChange={(e) => setEditData(prev => ({ ...prev, agentCategory: e.target.value as any }))}
+                        className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
+                      >
+                        <option value="Beginner">Beginner</option>
+                        <option value="Bronze">Bronze</option>
+                        <option value="Silver">Silver</option>
+                        <option value="Gold">Gold</option>
+                        <option value="Diamond">Diamond</option>
+                        <option value="Platinum">Platinum</option>
+                      </select>
+                    ) : (
+                      <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.agentCategory}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
+              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
+                🏷️ Tags
+              </h3>
+              {isEditing ? (
+                <>
+                  <MultiSelect
+                    options={(availableTags || []).map(tag => ({ value: tag, label: tag }))}
+                    selectedValues={(editData.tags as string[]) || []}
+                    onChange={handleTagsChange}
+                    placeholder="Select tags"
+                    className="text-sm"
+                  />
+                  {isAdmin && onCreateTag && (
+                    <div className="mt-2 flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={newTagName}
+                        onChange={(e) => {
+                          setNewTagName(e.target.value);
+                          if (tagError) setTagError('');
+                        }}
+                        placeholder="Add new tag"
+                        className="flex-1 px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddNewTag}
+                        disabled={isCreatingTag}
+                        className={`inline-flex items-center justify-center h-9 px-4 text-sm font-semibold text-white rounded-lg shadow-sm transition-colors ${isCreatingTag
+                            ? 'bg-slate-400 cursor-not-allowed'
+                            : 'bg-indigo-600 hover:bg-indigo-700'
+                          }`}
+                      >
+                        {isCreatingTag ? 'Adding…' : 'Add Tag'}
+                      </button>
+                    </div>
+                  )}
+                  {tagError && (
+                    <p className="mt-1 text-xs font-medium text-red-600 bg-red-50 p-1 rounded">
+                      ⚠️ {tagError}
+                    </p>
+                  )}
+                  {((editData.tags as string[]) || []).length > 0 ? (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {(editData.tags as string[]).map(tag => (
+                        <span
+                          key={tag}
+                          className="px-2 py-1 text-xs font-medium bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-full"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-slate-500">No tags selected yet.</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  {leadTags.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {leadTags.map(tag => (
+                        <span key={tag} className="px-3 py-1 bg-gradient-to-r from-indigo-100 to-blue-100 text-indigo-800 rounded-lg text-sm font-medium border border-indigo-200">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">No tags assigned.</p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
+              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
+                🌍 Country Interest (Highest to Lowest)
+              </h3>
+                  <div>
+                    {isEditing ? (
+                      <CountryInterestSelector
+                        value={editData.countryInterest || displayCountryInterest}
+                        onChange={(countries) => setEditData(prev => ({ ...prev, countryInterest: countries }))}
+                      />
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {displayCountryInterest.map((country, idx) => {
+                          return (
+                            <span key={idx} className="flex items-center gap-1 px-2 py-1 bg-indigo-50 border border-indigo-100 rounded text-sm" title={country}>
+                              <CountryFlag country={country} />
+                              <span className="text-xs font-medium text-indigo-700">{country}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+            </div>
+
+{/* Additional Information */}
             <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
               <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
                 📈 Additional Information
@@ -1190,7 +1363,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
               </div>
             </div>
 
-            {/* Agency Documents & MOU */}
+{/* Agency Documents & MOU */}
             <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
               <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
                 📄 Agency Documents & MOU
@@ -1337,177 +1510,9 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Contact Information */}
-            {wrapField(
-              activeHighlightField === 'phone'
-                ? 'phone'
-                : activeHighlightField === 'city'
-                  ? 'city'
-                  : 'contact',
-              (
-            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
-              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
-                📞 Contact Information
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {/* 🟢 SAFE FIX: Ensure lead.contacts is an array */}
-                {(Array.isArray(lead.contacts) ? lead.contacts : []).map((contact, index) => (
-                  <div key={index} className="bg-gradient-to-br from-blue-50 to-indigo-50 p-3 rounded-lg border border-blue-200">
-                    <div className="flex justify-between items-start mb-2">
-                      <div>
-                        <p className={`inline-flex mb-1 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide rounded-full ${
-                          index === 0
-                            ? 'bg-indigo-600 text-white'
-                            : 'bg-slate-200 text-slate-700'
-                        }`}>
-                          {index === 0 ? 'Primary contact' : index === 1 ? 'Secondary contact' : `Contact ${index + 1}`}
-                        </p>
-                        <h4 className="text-sm font-bold text-slate-800">{contact.name}</h4>
-                        {contact.role && contact.role !== 'POC' && (
-                          <p className="text-xs font-medium text-indigo-700">{contact.role}</p>
-                        )}
-                      </div>
-                      {isEditing && (
-                        <button
-                          onClick={() => handleEditContact(contact)}
-                          className="inline-flex items-center justify-center h-7 px-2.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 shadow-sm transition-colors"
-                        >
-                          Edit
-                        </button>
-                      )}
-                    </div>
-                    <div className="space-y-2 text-sm text-slate-700">
-                      <p
-                        data-lead-field={index === 0 ? 'phone' : undefined}
-                        className={`flex items-center gap-2 ${activeHighlightField === 'phone' && index === 0 ? 'font-semibold text-indigo-800' : ''}`}
-                      >
-                        📞 {contact.phone || '—'}
-                      </p>
-                      <p className="flex items-center gap-2">📧 {contact.email}</p>
-                      <p
-                        data-lead-field={index === 0 ? 'city' : undefined}
-                        className={`flex items-center gap-2 ${activeHighlightField === 'city' && index === 0 ? 'font-semibold text-indigo-800' : ''}`}
-                      >
-                        📍 {contact.city ? `${contact.city}${contact.country ? `, ${contact.country}` : ''}` : '—'}
-                      </p>
-
-                      {/* Alternate Contact Details - Always show section */}
-                      <div className="mt-3 pt-2 border-t border-blue-200">
-                        <h5 className="text-xs font-bold text-slate-600 mb-2">🔄 Alternate Contact Details</h5>
-                        <div className="space-y-1">
-                          {contact.alternateMobile && contact.alternateMobile.trim() ? (
-                            <p className="flex items-center gap-2 text-xs">📱 Alt Mobile: {contact.alternateMobile}</p>
-                          ) : (
-                            <p className="flex items-center gap-2 text-xs text-slate-500">📱 Alt Mobile: Not provided</p>
-                          )}
-                          {contact.pocName && contact.pocName.trim() ? (
-                            <p className="flex items-center gap-2 text-xs">👤 POC Name: {contact.pocName}</p>
-                          ) : (
-                            <p className="flex items-center gap-2 text-xs text-slate-500">👤 POC Name: Not provided</p>
-                          )}
-                          {contact.pocDesignation && contact.pocDesignation.trim() ? (
-                            <p className="flex items-center gap-2 text-xs">💼 POC Designation: {contact.pocDesignation}</p>
-                          ) : (
-                            <p className="flex items-center gap-2 text-xs text-slate-500">💼 POC Designation: Not provided</p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Add/Edit Contact Button */}
-              {isEditing && (
-                <div className="mt-4 flex justify-end">
-                  <button
-                    onClick={handleAddContact}
-                    className="inline-flex items-center justify-center h-9 px-4 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-sm transition-colors"
-                  >
-                    Add Contact
-                  </button>
-                </div>
-              )}
             </div>
-            ))}
-
-            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
-              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
-                🏷️ Tags
-              </h3>
-              {isEditing ? (
-                <>
-                  <MultiSelect
-                    options={(availableTags || []).map(tag => ({ value: tag, label: tag }))}
-                    selectedValues={(editData.tags as string[]) || []}
-                    onChange={handleTagsChange}
-                    placeholder="Select tags"
-                    className="text-sm"
-                  />
-                  {isAdmin && onCreateTag && (
-                    <div className="mt-2 flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={newTagName}
-                        onChange={(e) => {
-                          setNewTagName(e.target.value);
-                          if (tagError) setTagError('');
-                        }}
-                        placeholder="Add new tag"
-                        className="flex-1 px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddNewTag}
-                        disabled={isCreatingTag}
-                        className={`inline-flex items-center justify-center h-9 px-4 text-sm font-semibold text-white rounded-lg shadow-sm transition-colors ${isCreatingTag
-                            ? 'bg-slate-400 cursor-not-allowed'
-                            : 'bg-indigo-600 hover:bg-indigo-700'
-                          }`}
-                      >
-                        {isCreatingTag ? 'Adding…' : 'Add Tag'}
-                      </button>
-                    </div>
-                  )}
-                  {tagError && (
-                    <p className="mt-1 text-xs font-medium text-red-600 bg-red-50 p-1 rounded">
-                      ⚠️ {tagError}
-                    </p>
-                  )}
-                  {((editData.tags as string[]) || []).length > 0 ? (
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      {(editData.tags as string[]).map(tag => (
-                        <span
-                          key={tag}
-                          className="px-2 py-1 text-xs font-medium bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-full"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-xs text-slate-500">No tags selected yet.</p>
-                  )}
-                </>
-              ) : (
-                <>
-                  {leadTags.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {leadTags.map(tag => (
-                        <span key={tag} className="px-3 py-1 bg-gradient-to-r from-indigo-100 to-blue-100 text-indigo-800 rounded-lg text-sm font-medium border border-indigo-200">
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-slate-500">No tags assigned.</p>
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* Save Button */}
+          </div>
+{/* Save Button */}
             {isEditing && (
               <div className="flex justify-end pt-4">
                 <button
@@ -1518,7 +1523,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                 </button>
               </div>
             )}
-          </div>
+          </>
         )}
 
         {/* Follow-ups Tab */}
@@ -1860,6 +1865,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                         itemsPerPage={followUpsPerPage}
                         onPageChange={setFollowUpPage}
                         onItemsPerPageChange={setFollowUpsPerPage}
+                        pageSizeOptions={[5, 10, 25, 50, 100]}
                         startIndex={(followUpPage - 1) * followUpsPerPage}
                         endIndex={Math.min(followUpPage * followUpsPerPage, leadFollowUps.length)}
                       />

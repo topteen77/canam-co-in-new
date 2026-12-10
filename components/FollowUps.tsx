@@ -9,7 +9,7 @@ import { SimplePagination } from './SimplePagination';
 import { CustomDateTimePicker } from './CustomDateTimePicker';
 import { UserFilterOptions } from './UserFilterOptions';
 import { isInactiveUser } from '../utils/userSelect';
-import { identityMatchesUser } from '../utils/leadPermissions';
+import { followUpBelongsToUser } from '../utils/userDataScope';
 import { parseMeetingNotesMeta } from './MeetingLeadFacts';
 
 
@@ -119,7 +119,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
-  const [followUpsPerPage, setFollowUpsPerPage] = useState(100);
+  const [followUpsPerPage, setFollowUpsPerPage] = useState(10);
 
 
   // Lead edit modal state
@@ -204,7 +204,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
   // Reset pagination when filters or tab change
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, appliedFilters, dateFilter]);
+  }, [activeTab, appliedFilters, dateFilter, followUpsPerPage]);
 
 
   // Function to ensure follow-up has proper timestamps
@@ -259,6 +259,15 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     return `${name} (${email})`;
   };
 
+  const leadById = useMemo(() => {
+    const map = new Map<string, Lead>();
+    for (const lead of Array.isArray(leads) ? leads : []) {
+      if (lead?.id != null && String(lead.id) !== '') map.set(String(lead.id), lead);
+    }
+    return map;
+  }, [leads]);
+  const leadFor = (id?: string) => (id ? leadById.get(String(id)) : undefined);
+
   // Sort function for follow-ups
   const sortFollowUps = (followUps: (FollowUp & { leadId: string; agencyName: string; leadStatus: string })[]) => {
     return [...followUps].sort((a, b) => {
@@ -289,7 +298,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
           break;
         case 'agentTier': {
           const rank = (leadId: string) => {
-            const category = String(leads.find((lead) => lead.id === leadId)?.agentCategory || '');
+            const category = String(leadFor(leadId)?.agentCategory || '');
             const index = AGENT_CATEGORIES.indexOf(category as typeof AGENT_CATEGORIES[number]);
             return index === -1 ? AGENT_CATEGORIES.length : index;
           };
@@ -338,42 +347,33 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     // For non-admin users, show all follow-ups from leads they have access to
     // The displayedLeads filtering already handles this correctly
     return allFollowUps.filter(followUp => {
-      const lead = leads.find(l => l.id === followUp.leadId);
+      const lead = leadFor(followUp.leadId);
       if (!lead) return false;
-
-      // Show follow-ups if user is assigned to the follow-up, manages the lead, or created it.
-      // Match duplicate active logins that share the same name and role.
-      const isAssignedToFollowUp =
-        identityMatchesUser(followUp.assignedTo, currentUser, availableUsers) ||
-        identityMatchesUser(followUp.createdBy, currentUser, availableUsers);
-      const managesLead =
-        identityMatchesUser(lead.accountManager, currentUser, availableUsers) ||
-        identityMatchesUser(lead.salesPerson, currentUser, availableUsers) ||
-        identityMatchesUser(lead.createdBy, currentUser, availableUsers);
-
-      const shouldShow = isAssignedToFollowUp || managesLead;
-
-      return shouldShow;
+      return followUpBelongsToUser(followUp, lead, currentUser, availableUsers);
     });
-  }, [allFollowUps, isAdmin, currentUser, leads, availableUsers]);
+  }, [allFollowUps, isAdmin, currentUser, leadById, availableUsers]);
 
   // All follow-ups with simple filtering
   const allFollowUpsFiltered = useMemo(() => {
     return filteredFollowUps.filter(followUp => {
       // User filter (admin can isolate unassigned leads / follow-ups)
-      const leadForFilter = followUp.leadId ? leads.find(l => l.id === followUp.leadId) : undefined;
+      const leadForFilter = leadFor(followUp.leadId);
       const effectiveAssignee = followUp.assignedTo || leadForFilter?.accountManager || '';
-      const userMatches =
-        appliedFilters.user === 'all' ||
-        (appliedFilters.user === 'unassigned' && !String(effectiveAssignee).trim()) ||
-        (appliedFilters.user !== 'unassigned' && (
-          (followUp.assignedTo && followUp.assignedTo.toLowerCase().includes(appliedFilters.user.toLowerCase())) ||
-          (leadForFilter?.createdBy?.toLowerCase().includes(appliedFilters.user.toLowerCase()))
-        ));
+      // Non-admins cannot switch the user filter onto someone else's rows.
+      const userMatches = !isAdmin
+        ? followUpBelongsToUser(followUp, leadForFilter, currentUser, availableUsers)
+        : (
+          appliedFilters.user === 'all' ||
+          (appliedFilters.user === 'unassigned' && !String(effectiveAssignee).trim()) ||
+          (appliedFilters.user !== 'unassigned' && (
+            (followUp.assignedTo && followUp.assignedTo.toLowerCase().includes(appliedFilters.user.toLowerCase())) ||
+            (leadForFilter?.createdBy?.toLowerCase().includes(appliedFilters.user.toLowerCase()))
+          ))
+        );
 
       // Agency Category filter
       const agencyCategoryMatches = appliedFilters.category === 'all' ||
-        (followUp.leadId && leads.find(l => l.id === followUp.leadId)?.agentCategory === appliedFilters.category);
+        (leadForFilter?.agentCategory === appliedFilters.category);
 
       // Type filter
       const typeMatches = appliedFilters.type === 'all' || followUp.type.toLowerCase() === appliedFilters.type.toLowerCase();
@@ -385,7 +385,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
       // Free-text search across follow-up record fields
       const needle = appliedFilters.search.trim().toLowerCase();
       const searchMatches = !needle || (() => {
-        const lead = followUp.leadId ? leads.find((l) => l.id === followUp.leadId) : undefined;
+        const lead = leadForFilter;
         const haystack = [
           followUp.agencyName,
           followUp.type,
@@ -449,7 +449,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
       return userMatches && agencyCategoryMatches && typeMatches && agencyNameMatches && searchMatches && dateRangeMatches && lastUpdatedMatches;
     });
-  }, [filteredFollowUps, appliedFilters, leads]);
+  }, [filteredFollowUps, appliedFilters, leadById, isAdmin, currentUser, availableUsers]);
 
   // Planned follow-ups (simplified)
   const plannedFollowUps = useMemo(() => {
@@ -533,7 +533,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     if (!onUpdateLead) return;
 
     try {
-      const lead = leads.find(l => l.id === leadId);
+      const lead = leadFor(leadId);
       if (!lead) return;
 
       // 🟢 SAFE FIX: Ensure followUps array exists
@@ -560,7 +560,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     if (!onUpdateLead) return;
 
     try {
-      const lead = leads.find(l => l.id === leadId);
+      const lead = leadFor(leadId);
       if (!lead) return;
 
       // 🟢 SAFE FIX: Ensure followUps array exists
@@ -677,7 +677,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     if (!editingFollowUp || !onUpdateLead) return;
 
     try {
-      const lead = leads.find(l => l.id === editingFollowUp.leadId);
+      const lead = leadFor(editingFollowUp.leadId);
       if (!lead) return;
 
       // Combine date and time
@@ -762,7 +762,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     if (!confirm('Are you sure you want to delete this follow-up?')) return;
 
     try {
-      const lead = leads.find(l => l.id === leadId);
+      const lead = leadFor(leadId);
       if (!lead) return;
 
       // 🟢 SAFE FIX: Ensure followUps array exists
@@ -1054,20 +1054,29 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
                       <div className="fu-filter-field">
                         <label htmlFor="fu-user-filter">User</label>
-                        <select
-                          id="fu-user-filter"
-                          value={userFilter}
-                          onChange={(e) => setUserFilter(e.target.value)}
-                          className={
-                            userFilter !== 'all' && isInactiveUser(availableUsers.find(u => u.email === userFilter))
-                              ? 'is-inactive-user'
-                              : undefined
-                          }
-                        >
-                          <option value="all">All Users</option>
-                          {isAdmin && <option value="unassigned">Unassigned</option>}
-                          <UserFilterOptions users={availableUsers} />
-                        </select>
+                        {isAdmin ? (
+                          <select
+                            id="fu-user-filter"
+                            value={userFilter}
+                            onChange={(e) => setUserFilter(e.target.value)}
+                            className={
+                              userFilter !== 'all' && isInactiveUser(availableUsers.find(u => u.email === userFilter))
+                                ? 'is-inactive-user'
+                                : undefined
+                            }
+                          >
+                            <option value="all">All Users</option>
+                            <option value="unassigned">Unassigned</option>
+                            <UserFilterOptions users={availableUsers} />
+                          </select>
+                        ) : (
+                          <input
+                            id="fu-user-filter"
+                            value={getUserDisplayName(currentUser)}
+                            readOnly
+                            aria-readonly="true"
+                          />
+                        )}
                       </div>
 
                       <div className="fu-filter-field">
@@ -1305,7 +1314,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                   <>
                     <div className="space-y-2.5 mb-8">
                       {paginatedFollowUps.map((followUp, index) => {
-                        const lead = leads.find(l => l.id === followUp.leadId);
+                        const lead = leadFor(followUp.leadId);
                         const assignedUser = lead?.accountManager || followUp.assignedTo;
                         const assignedName = assignedUser ? formatPersonWithEmail(assignedUser) : null;
                         const isOverdue = new Date(followUp.date) < new Date() && followUp.status === 'Planned';
@@ -1915,7 +1924,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
               {/* Find the lead to get all its follow-ups */}
               {(() => {
-                const lead = leads.find(l => l.id === editingFollowUp.leadId);
+                const lead = leadFor(editingFollowUp.leadId);
                 // 🟢 SAFE FIX: Robust history check
                 if (!lead || !Array.isArray(lead.followUps) || lead.followUps.length === 0) {
                   return (

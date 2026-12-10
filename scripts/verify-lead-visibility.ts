@@ -9,6 +9,11 @@ import {
   resolveLeadSource,
   type LeadSearchFilters,
 } from '../utils/leadVisibility';
+import {
+  followUpBelongsToUser,
+  meetingCheckInBelongsToUser,
+  scheduledMeetingBelongsToUser,
+} from '../utils/userDataScope';
 
 type TestLead = {
   id: string;
@@ -104,8 +109,8 @@ function canEdit(leadId: string, currentUser: string, isAdmin = false) {
 
 // --- Default view ---
 assert('default AM view does not treat India-only as a search', hasCrossUserSearch(withFilters()), false);
-assert('city filter is a cross-user search', hasCrossUserSearch(withFilters({ city: ['Moga'] })), true);
-assert('text search is a cross-user search', hasCrossUserSearch(withFilters({ searchTerm: 'agency' })), true);
+assert('city filter is an active search', hasCrossUserSearch(withFilters({ city: ['Moga'] })), true);
+assert('text search is an active search', hasCrossUserSearch(withFilters({ searchTerm: 'agency' })), true);
 assert('Gold category alone is NOT a cross-user search', hasCrossUserSearch(withFilters({ category: ['Gold'] })), false);
 assert('custom country is a cross-user search', hasCrossUserSearch(withFilters({ country: ['Canada'] })), true);
 
@@ -114,11 +119,14 @@ assert('default AM sees own, sales, and created-by-me leads', defaultView.visibl
 assert('default AM is not in all-leads search mode', defaultView.isSearchingAllLeads, false);
 assertTrue('default AM does not see unrelated other-AM leads', !defaultView.visibleIds.includes('other-amritsar'));
 
-// --- City = Moga ---
+// --- City = Moga stays inside the logged-in user's leads ---
 const mogaView = visibleLeads({ currentUser: AM, filters: withFilters({ city: ['Moga'] }) });
-assert('Moga search expands to all matching leads', mogaView.visibleIds, ['other-moga', 'other-moga-blank-country', 'own-moga']);
-assert('Moga search is in all-leads mode', mogaView.isSearchingAllLeads, true);
-assertTrue('Moga search hides other cities', !mogaView.visibleIds.includes('other-amritsar') && !mogaView.visibleIds.includes('own-jalandhar'));
+assert('Moga search stays on the user\'s own and created-by-me leads', mogaView.visibleIds, ['other-moga', 'own-moga']);
+assert('Moga search does not switch to all-leads mode', mogaView.isSearchingAllLeads, false);
+const searchView = visibleLeads({ currentUser: AM, filters: withFilters({ searchTerm: 'agency' }) });
+assert('text search does not open unrelated leads', searchView.visibleIds, defaultView.visibleIds);
+assert('text search is not all-leads mode', searchView.isSearchingAllLeads, false);
+assertTrue('Moga search hides other cities and unrelated account managers', !mogaView.visibleIds.includes('other-amritsar') && !mogaView.visibleIds.includes('own-jalandhar') && !mogaView.visibleIds.includes('other-moga-blank-country'));
 
 // --- Case-insensitive city ---
 const mogaLower = visibleLeads({ currentUser: AM, filters: withFilters({ city: ['moga'] }) });
@@ -161,24 +169,28 @@ assert('admin city filter still sees matching others', visibleLeads({
   filters: withFilters({ city: ['Moga'] }),
 }).visibleIds, ['other-moga', 'other-moga-blank-country', 'own-moga']);
 
-// --- Pipeline-style city search ---
-const pipelineLeads = leads.filter(l => ['own-moga', 'other-moga', 'own-jalandhar'].includes(l.id));
-const assignedPipeline = getAssignedLeads(pipelineLeads, { currentUser: AM });
+// --- Pipeline-style city search stays on assigned leads ---
+const pipelineCatalog = [
+  ...leads.filter(l => ['own-moga', 'other-moga', 'own-jalandhar'].includes(l.id)),
+  { id: 'pipeline-other', accountManager: OTHER_AM, contacts: [{ city: 'Moga', country: 'India' }] },
+];
+const assignedPipeline = getAssignedLeads(pipelineCatalog, { currentUser: AM });
 const pipelineSearch = resolveLeadSource({
   assignedLeads: assignedPipeline,
-  allLeads: pipelineLeads,
+  allLeads: pipelineCatalog,
   filters: withFilters({ city: ['Moga'] }),
 });
-assert('pipeline city search uses full pipeline catalog', pipelineSearch.sourceLeads.map(l => l.id).sort(), ['other-moga', 'own-jalandhar', 'own-moga']);
+assert('pipeline city search does not add another account manager\'s lead', pipelineSearch.sourceLeads.map(l => l.id).sort(), ['other-moga', 'own-jalandhar', 'own-moga']);
+assert('pipeline city search is not an all-leads search', pipelineSearch.isSearchingAllLeads, false);
 
 const groupedMoga = partitionLeadsByOwnership(
   mogaView.visibleIds.map(id => leads.find(l => l.id === id)!),
   { currentUser: AM, isAdmin: false }
 );
-assert('grouped list puts own, then created-by-me, then unrelated', groupedMoga.grouped.map(l => l.id), ['own-moga', 'other-moga', 'other-moga-blank-country']);
+assert('grouped list puts own, then created-by-me', groupedMoga.grouped.map(l => l.id), ['own-moga', 'other-moga']);
 assert('own group count for Moga search', groupedMoga.ownLeads.length, 1);
 assert('created-by-me group for Moga search', groupedMoga.createdByMeLeads.map(l => l.id), ['other-moga']);
-assert('unrelated group for Moga search', groupedMoga.unrelatedLeads.map(l => l.id), ['other-moga-blank-country']);
+assert('unrelated group for Moga search stays empty', groupedMoga.unrelatedLeads.map(l => l.id), []);
 assert('created-by-me relation', getLeadRelation(leads.find(l => l.id === 'other-moga'), { currentUser: AM }), 'createdByMe');
 assert('unrelated relation', getLeadRelation(leads.find(l => l.id === 'other-moga-blank-country'), { currentUser: AM }), 'unrelated');
 
@@ -195,6 +207,49 @@ assert('Nakul login can edit a lead assigned to his other active account', canMu
 assert('without the user list the other Nakul email still cannot edit', canMutateLead(sahjanand, { currentUser: NAKUL_LOGIN }), false);
 assert('same name with a different role cannot edit', canMutateLead({ accountManager: 'manchandapranjal01@gmail.com' }, { currentUser: 'pranjal.design123@gmail.com', users: nakulUsers }), false);
 assert('duplicate login is included in assigned leads', getAssignedLeads([sahjanand], { currentUser: NAKUL_LOGIN, users: nakulUsers }).map(l => l.id), ['sahjanand']);
+
+// --- Follow-ups: search and "all users" stay on the logged-in user ---
+const followUpRows = [
+  { id: 'mine-call', assignedTo: AM, notes: 'moga visit', lead: { accountManager: AM, agencyName: 'Own Agency' } },
+  { id: 'other-call', assignedTo: OTHER_AM, notes: 'moga visit', lead: { accountManager: OTHER_AM, agencyName: 'Other Agency' } },
+];
+function visibleFollowUpIds(opts: { isAdmin?: boolean; userFilter?: string; search?: string } = {}) {
+  const owned = opts.isAdmin
+    ? followUpRows
+    : followUpRows.filter((row) => followUpBelongsToUser({ assignedTo: row.assignedTo }, row.lead, AM));
+  return owned.filter((row) => {
+    if (opts.search && !`${row.notes} ${row.lead.agencyName}`.toLowerCase().includes(opts.search.toLowerCase())) return false;
+    if (opts.isAdmin && opts.userFilter && opts.userFilter !== 'all' && row.assignedTo !== opts.userFilter) return false;
+    return true;
+  }).map((row) => row.id);
+}
+assert('follow-up search stays on the logged-in user', visibleFollowUpIds({ search: 'moga' }), ['mine-call']);
+assert('follow-up user filter all does not include other users', visibleFollowUpIds({ userFilter: 'all', search: 'visit' }), ['mine-call']);
+assert('admin follow-up search includes every matching user', visibleFollowUpIds({ isAdmin: true, search: 'moga' }), ['mine-call', 'other-call']);
+
+// --- Meetings: date and city filters stay on the logged-in user ---
+const checkIns = [
+  { id: 'mine-checkin', username: AM, date: '2026-12-01' },
+  { id: 'other-checkin', username: OTHER_AM, date: '2026-12-01' },
+];
+function visibleCheckInIds(opts: { isAdmin?: boolean; date?: string } = {}) {
+  const scoped = opts.isAdmin ? checkIns : checkIns.filter((row) => meetingCheckInBelongsToUser(row, AM));
+  return scoped.filter((row) => !opts.date || row.date === opts.date).map((row) => row.id);
+}
+assert('completed meeting date filter stays on the logged-in user', visibleCheckInIds({ date: '2026-12-01' }), ['mine-checkin']);
+assert('admin completed meeting date filter includes everyone', visibleCheckInIds({ isAdmin: true, date: '2026-12-01' }), ['mine-checkin', 'other-checkin']);
+
+const scheduled = [
+  { id: 'mine', accountManager: AM, city: 'Moga' },
+  { id: 'other', accountManager: OTHER_AM, city: 'Moga' },
+  { id: 'invited', accountManager: OTHER_AM, city: 'Moga', teamMembers: [AM] },
+];
+function visibleScheduledIds(opts: { isAdmin?: boolean; city?: string } = {}) {
+  const scoped = opts.isAdmin ? scheduled : scheduled.filter((row) => scheduledMeetingBelongsToUser(row, AM));
+  return scoped.filter((row) => !opts.city || row.city === opts.city).map((row) => row.id).sort();
+}
+assert('upcoming meeting city filter stays on the user and invited team meetings', visibleScheduledIds({ city: 'Moga' }), ['invited', 'mine']);
+assert('admin upcoming meeting city filter includes other account managers', visibleScheduledIds({ isAdmin: true, city: 'Moga' }), ['invited', 'mine', 'other']);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

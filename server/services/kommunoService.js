@@ -532,6 +532,26 @@ async function ensureTable() {
   if (!have.has('call_reason')) {
     await db.query(`ALTER TABLE ${TABLE} ADD COLUMN call_reason VARCHAR(32) NULL`);
   }
+  await ensureKommunoIndexes();
+}
+
+async function ensureKommunoIndexes() {
+  const wanted = [
+    { name: 'idx_kommuno_updated_at', sql: '(`updated_at`)' },
+    { name: 'idx_kommuno_user_email', sql: '(`user_email`)' },
+    { name: 'idx_kommuno_open_call', sql: '(`direction`, `status`, `created_at`)' },
+  ];
+  const [existing] = await db.query(
+    `SELECT INDEX_NAME AS name
+     FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+    [TABLE]
+  );
+  const have = new Set((existing || []).map((row) => row.name));
+  for (const index of wanted) {
+    if (have.has(index.name)) continue;
+    await db.query(`ALTER TABLE ${TABLE} ADD INDEX \`${index.name}\` ${index.sql}`);
+  }
 }
 
 async function ensureCallLogColumns() {
@@ -900,9 +920,13 @@ async function upsertEvent(event, raw) {
     }) || null;
   }
 
-  const lead = event.customerNumber ? await findLeadByPhone(event.customerNumber) : null;
+  const knownLeadId = String(event.leadId || existing?.lead_id || '').trim();
+  // Each call posts several status events. Scan leads by phone only until the lead is known.
+  const lead = knownLeadId
+    ? null
+    : (event.customerNumber ? await findLeadByPhone(event.customerNumber) : null);
   const user = await findUser({ email: event.agentEmail, number: event.agentNumber, name: event.agentName });
-  event.leadId = lead?.id || event.leadId || existing?.lead_id || '';
+  event.leadId = knownLeadId || lead?.id || '';
   event.leadName = lead?.leadName || event.leadName || existing?.lead_name || '';
   event.contactName = event.contactName || lead?.contactName || existing?.contact_name || '';
   event.userEmail = user?.email || event.userEmail || existing?.user_email || event.agentEmail || '';

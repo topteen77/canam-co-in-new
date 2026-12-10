@@ -9,6 +9,8 @@ interface SimplePaginationProps {
   onItemsPerPageChange: (itemsPerPage: number) => void;
   startIndex: number;
   endIndex: number;
+  /** Row counts in the Show dropdown. All is always included. */
+  pageSizeOptions?: number[];
 }
 
 export const SimplePagination: React.FC<SimplePaginationProps> = ({
@@ -19,7 +21,8 @@ export const SimplePagination: React.FC<SimplePaginationProps> = ({
   onPageChange,
   onItemsPerPageChange,
   startIndex,
-  endIndex
+  endIndex,
+  pageSizeOptions = [10, 50, 100],
 }) => {
   const [isLoadingAll, setIsLoadingAll] = useState(false);
 
@@ -79,11 +82,9 @@ export const SimplePagination: React.FC<SimplePaginationProps> = ({
                 onChange={handleItemsPerPageChange}
                 className="px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
+                {pageSizeOptions.map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
                 <option value="all">All</option>
               </select>
               <span className="text-sm text-slate-600">per page</span>

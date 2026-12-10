@@ -65,6 +65,11 @@ import { ImportResultsModal } from './components/ImportResultsModal';
 import WebsiteControlPanel from './components/WebsiteControlPanel';
 import Sidebar from './components/Sidebar';
 import MobileCacheButton from './components/MobileCacheButton';
+import {
+  MobileInternetSpeedButton,
+  MobileLowInternetAlert,
+  useMobileNetworkStatus,
+} from './components/MobileInternetSpeed';
 import PWAInstallPrompt from './components/PWAInstallPrompt';
 import UpdateService from './services/updateService';
 import CompletedMeetings from './components/CompletedMeetings';
@@ -101,6 +106,7 @@ const CONFIGURED_SUB_ADMINS = ['qs.iapply@gmail.com'];
 const ALL_ADMIN_EMAILS = Array.from(new Set([...CONFIGURED_SUPER_ADMINS, ...CONFIGURED_ADMINS]));
 
 const App: React.FC = () => {
+  const mobileNetwork = useMobileNetworkStatus();
   // --- STATE ---
   const [leads, setLeads] = useState<Lead[]>([]);
   const [view, setView] = useState<string>(() => parseViewFromHash());
@@ -261,9 +267,8 @@ const App: React.FC = () => {
   // --- 3. DERIVED STATE ---
   const isAdmin = ['Admin', 'SuperAdmin', 'superadmin'].includes(userRole);
   const isSubAdmin = userRole === 'SubAdmin';
-  const isAccountManager = /account\s*manager/i.test(String(userRole || ''));
-  /** Upcoming meetings are shared across Admins, SubAdmins, and Account Managers. */
-  const canViewAllMeetings = isAdmin || isSubAdmin || isAccountManager;
+  /** Only an admin login can see every meeting. Everyone else stays on their own, even after a filter. */
+  const canViewAllMeetings = isAdmin;
   const { alerts: meetingAlerts } = useAdminMeetingAlerts(isAdmin);
   
   const displayedLeads = useMemo(
@@ -1143,6 +1148,7 @@ const App: React.FC = () => {
                       {hasActiveMeeting ? 'In Meeting' : 'Meeting'}
                     </span>
                   </button>
+                  <MobileInternetSpeedButton network={mobileNetwork} />
                   <NotificationBell
                     notifications={visibleNotifications}
                     readNotificationIds={readNotificationIds}
@@ -1160,6 +1166,7 @@ const App: React.FC = () => {
           </header>
 
           <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 min-h-0">
+            <MobileLowInternetAlert network={mobileNetwork} />
             {isAdmin && view === 'meetings' && (
               <AdminMeetingAlertBanner
                 alerts={meetingAlerts}
@@ -1275,6 +1282,7 @@ const App: React.FC = () => {
                                   meetingCheckIns={meetingCheckIns}
                                   leads={canViewAllMeetings ? leads : displayedLeads}
                                   currentUser={currentUser}
+                                  isAdmin={isAdmin}
                                   availableUsers={availableUsers}
                                   highlightDate={meetingsSelectedDate}
                                   agentNameFilter={meetingsAgentFilter}

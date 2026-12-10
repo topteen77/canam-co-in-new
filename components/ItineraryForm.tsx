@@ -1221,7 +1221,6 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
   const { title = "Partner Leads" } = props;
 
   const isUserFilteredView = !props.isAdmin && props.currentUser;
-  const catalogLeads = props.allLeads && props.allLeads.length > 0 ? props.allLeads : props.leads;
   const { sourceLeads, isSearchingAllLeads } = resolveLeadSource({
     isAdmin: props.isAdmin || !props.currentUser,
     assignedLeads: props.leads,
@@ -1415,22 +1414,22 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
     }
   };
 
-  // Get unique values for filter dropdowns from the full catalog so AMs can search any city/AM
+  // Dropdowns use the same set the list uses. Non-admins never see other people's cities or owners.
   // 🟢 SAFE FIX: Prevent crashes when contacts or lists are null/empty
-  const uniqueStatuses = [...new Set(catalogLeads.map(lead => lead.status))];
-  const uniqueCategories = [...new Set(catalogLeads.map(lead => lead.agentCategory))];
-  const uniqueLeadSources = [...new Set(catalogLeads.map(lead => lead.leadSource || 'Website'))];
+  const uniqueStatuses = [...new Set(sourceLeads.map(lead => lead.status))];
+  const uniqueCategories = [...new Set(sourceLeads.map(lead => lead.agentCategory))];
+  const uniqueLeadSources = [...new Set(sourceLeads.map(lead => lead.leadSource || 'Website'))];
 
   // Country options: known countries plus any stored on contacts
   const uniqueCountries = [...new Set([
     ...CONTACT_COUNTRY_OPTIONS.filter((c) => c !== 'Other'),
-    ...catalogLeads.flatMap(lead => {
+    ...sourceLeads.flatMap(lead => {
       const safeContacts = Array.isArray(lead.contacts) ? lead.contacts : [];
       return safeContacts.map(c => c.country);
     }).filter(Boolean)
   ])];
 
-  const contactLocations = catalogLeads.flatMap(lead => {
+  const contactLocations = sourceLeads.flatMap(lead => {
     const safeContacts = Array.isArray(lead.contacts) ? lead.contacts : [];
     return safeContacts.map(c => ({
       city: String(c.city || '').trim(),
@@ -1451,19 +1450,19 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
     [filters.state, filters.country, contactLocations]
   );
 
-  const hasUnassignedLeads = catalogLeads.some(lead => !String(lead.accountManager || '').trim());
+  const hasUnassignedLeads = sourceLeads.some(lead => !String(lead.accountManager || '').trim());
   const uniqueAccountManagers = [
     ...(props.isAdmin && hasUnassignedLeads ? [''] : []),
-    ...new Set(catalogLeads.map(lead => lead.accountManager).filter(Boolean)),
+    ...new Set(sourceLeads.map(lead => lead.accountManager).filter(Boolean)),
   ];
-  const uniqueSalesPersons = [...new Set(catalogLeads.map(lead => lead.salesPerson).filter(Boolean))];
-  const uniqueCreatedBy = [...new Set(catalogLeads.map(lead => lead.createdBy).filter(Boolean))];
+  const uniqueSalesPersons = [...new Set(sourceLeads.map(lead => lead.salesPerson).filter(Boolean))];
+  const uniqueCreatedBy = [...new Set(sourceLeads.map(lead => lead.createdBy).filter(Boolean))];
   
-   const uniqueCountryInterests = [...new Set(catalogLeads.flatMap(lead => {
+   const uniqueCountryInterests = [...new Set(sourceLeads.flatMap(lead => {
       return Array.isArray(lead.countryInterest) ? lead.countryInterest : ['Canada'];
    }).filter(Boolean))];
 
-   const uniqueTags = [...new Set(catalogLeads.flatMap(lead => {
+   const uniqueTags = [...new Set(sourceLeads.flatMap(lead => {
      return Array.isArray(lead.tags) ? lead.tags : [];
    }).filter(Boolean))];
 
@@ -1734,7 +1733,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
                     </>
                   ) : (
                     <>
-                      You are seeing leads where you are assigned as <strong>Account Manager</strong>. Use Filters (for example City) to view all matching leads.
+                      You are seeing leads assigned to you. Filters such as city, status, and search only narrow this list.
                     </>
                   )}
                 </p>
@@ -2412,8 +2411,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
               currentUser={props.currentUser}
             />
             
-            {/* Pagination Controls for Mobile Cards View - Always show for all users */}
-            {filteredLeads.length > 0 && totalPages > 1 && (
+            {filteredLeads.length > 0 && (
               <SimplePagination
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -2424,31 +2422,6 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
                 startIndex={startIndex}
                 endIndex={endIndex}
               />
-            )}
-            {/* Show pagination info even when only one page */}
-            {filteredLeads.length > 0 && totalPages === 1 && (
-              <div className="bg-white border border-slate-200 rounded-lg p-4 mb-6 shadow-sm mt-4">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm text-slate-600">
-                    Showing all {filteredLeads.length} leads
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-slate-600">Show</span>
-                    <select
-                      value={leadsPerPage}
-                      onChange={(e) => setLeadsPerPage(parseInt(e.target.value))}
-                      className="px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    >
-                      <option value={5}>5</option>
-                      <option value={10}>10</option>
-                      <option value={25}>25</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                    <span className="text-sm text-slate-600">per page</span>
-                  </div>
-                </div>
-              </div>
             )}
           </>
         )}
@@ -2471,8 +2444,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
               onAssignLead={props.onAssignLead}
             />
             
-            {/* Pagination Controls for List View - Always show for all users */}
-            {filteredLeads.length > 0 && totalPages > 1 && (
+            {filteredLeads.length > 0 && (
               <ListPagination
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -2488,53 +2460,6 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
                 onSelectVisibleLeads={handleSelectVisibleLeads}
                 onSelectAllFilteredLeads={handleSelectAllFilteredLeads}
               />
-            )}
-            {/* Show pagination info even when only one page */}
-            {filteredLeads.length > 0 && totalPages === 1 && (
-              <div className="bg-white border border-slate-200 rounded-lg p-4 mb-6 shadow-sm mt-4">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm text-slate-600">
-                    Showing all {filteredLeads.length} leads
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-2">
-                      <label className="text-sm font-medium text-slate-700">Show:</label>
-                      <select
-                        value={leadsPerPage}
-                        onChange={(e) => setLeadsPerPage(Number(e.target.value))}
-                        className="px-3 py-1 border border-slate-300 rounded-md focus:ring-indigo-500 focus:border-indigo-500 text-sm"
-                      >
-                        <option value={5}>5 per page</option>
-                        <option value={10}>10 per page</option>
-                        <option value={25}>25 per page</option>
-                        <option value={50}>50 per page</option>
-                        <option value={100}>100 per page</option>
-                      </select>
-                    </div>
-                    {/* Selection Controls for single page */}
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={handleSelectVisibleLeads}
-                        className="px-3 py-1 text-sm font-medium text-indigo-600 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 transition-colors"
-                      >
-                        {paginatedLeads.every(lead => (props.selectedLeads || []).includes(lead.id)) 
-                          ? 'Deselect Page' 
-                          : 'Select Page'
-                        }
-                      </button>
-                      <button
-                        onClick={handleSelectAllFilteredLeads}
-                        className="px-3 py-1 text-sm font-medium text-green-600 bg-green-50 border border-green-200 rounded-md hover:bg-green-100 transition-colors"
-                      >
-                        {filteredLeads.every(lead => (props.selectedLeads || []).includes(lead.id)) 
-                          ? 'Deselect Filtered' 
-                          : `Select All Filtered (${filteredLeads.length})`
-                        }
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
             )}
           </>
         )}
@@ -2553,8 +2478,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
               currentUser={props.currentUser}
             />
             
-            {/* Pagination Controls for Board View - Always show for all users */}
-            {filteredLeads.length > 0 && totalPages > 1 && (
+            {filteredLeads.length > 0 && (
               <SimplePagination
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -2565,31 +2489,6 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
                 startIndex={startIndex}
                 endIndex={endIndex}
               />
-            )}
-            {/* Show pagination info even when only one page */}
-            {filteredLeads.length > 0 && totalPages === 1 && (
-              <div className="bg-white border border-slate-200 rounded-lg p-4 mb-6 shadow-sm mt-4">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm text-slate-600">
-                    Showing all {filteredLeads.length} leads
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-slate-600">Show</span>
-                    <select
-                      value={leadsPerPage}
-                      onChange={(e) => setLeadsPerPage(parseInt(e.target.value))}
-                      className="px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    >
-                      <option value={5}>5</option>
-                      <option value={10}>10</option>
-                      <option value={25}>25</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                    <span className="text-sm text-slate-600">per page</span>
-                  </div>
-                </div>
-              </div>
             )}
           </>
         )}
@@ -2611,8 +2510,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
               }}
             />
             
-            {/* Pagination Controls for Compact View - Always show for all users */}
-            {filteredLeads.length > 0 && totalPages > 1 && (
+            {filteredLeads.length > 0 && (
               <SimplePagination
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -2623,31 +2521,6 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
                 startIndex={startIndex}
                 endIndex={endIndex}
               />
-            )}
-            {/* Show pagination info even when only one page */}
-            {filteredLeads.length > 0 && totalPages === 1 && (
-              <div className="bg-white border border-slate-200 rounded-lg p-4 mb-6 shadow-sm mt-4">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm text-slate-600">
-                    Showing all {filteredLeads.length} leads
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-slate-600">Show</span>
-                    <select
-                      value={leadsPerPage}
-                      onChange={(e) => setLeadsPerPage(parseInt(e.target.value))}
-                      className="px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    >
-                      <option value={5}>5</option>
-                      <option value={10}>10</option>
-                      <option value={25}>25</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                    <span className="text-sm text-slate-600">per page</span>
-                  </div>
-                </div>
-              </div>
             )}
           </>
         )}

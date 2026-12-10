@@ -3,7 +3,7 @@ import type { Lead, FollowUp, MeetingCheckInRecord } from '../types';
 import { PlusIcon } from './icons/SparklesIcon';
 import { SearchableFilterSelect } from './SearchableFilterSelect';
 import { formatUserWithEmail, getUserDisplayName } from '../utils/dataCleaning';
-import { canFixBlankMeetingMeta, emailsMatch, identityMatchesUser, resolveAccountManagerEmail } from '../utils/leadPermissions';
+import { canFixBlankMeetingMeta, emailsMatch, resolveAccountManagerEmail } from '../utils/leadPermissions';
 import { isActiveMeetingRecord, meetingBelongsToUser, userHasActiveMeeting } from '../utils/meetingActive';
 import { readScheduledFollowUpId, stripScheduledFollowUpId, type ScheduledMeetingStart } from '../utils/scheduledMeeting';
 import { MEETING_PLACE_OPTIONS, MEETING_TYPE_OPTIONS } from '../utils/meetingPlanOptions';
@@ -17,6 +17,8 @@ import {
   meetingDurationMinutes,
 } from '../utils/managementMeetingClash';
 import { invitedTeamEmails, isTeamCalendarLead } from '../utils/teamCalendar';
+import { scheduledMeetingBelongsToUser } from '../utils/userDataScope';
+import { SimplePagination } from './SimplePagination';
 
 type MeetingItem = FollowUp & {
   leadId: string;
@@ -191,13 +193,7 @@ function meetingBelongsToCurrentUser(
   currentUser?: string | null,
   users: Array<{ email?: string; name?: string; role?: string; status?: string }> = []
 ): boolean {
-  if (!currentUser) return false;
-  return (
-    identityMatchesUser(meeting.accountManager, currentUser, users)
-    || identityMatchesUser(meeting.salesPerson, currentUser, users)
-    || identityMatchesUser(meeting.createdBy, currentUser, users)
-    || identityMatchesUser(meeting.assignedTo, currentUser, users)
-  );
+  return scheduledMeetingBelongsToUser(meeting, currentUser, users);
 }
 
 const Calendar: React.FC<{
@@ -466,6 +462,8 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
   const [cityFilter, setCityFilter] = useState('');
   const [dateFromFilter, setDateFromFilter] = useState('');
   const [dateToFilter, setDateToFilter] = useState('');
+  const [meetingPage, setMeetingPage] = useState(1);
+  const [meetingsPerPage, setMeetingsPerPage] = useState(10);
   const [editingMeeting, setEditingMeeting] = useState<MeetingItem | null>(null);
   const [editDate, setEditDate] = useState('');
   const [editPlace, setEditPlace] = useState<'Online' | 'In Person' | ''>('');
@@ -484,20 +482,17 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
 
   const visibleMeetings = useMemo(() => {
     if (canViewAllMeetings) return allMeetings;
-    return allMeetings.filter((meeting) => (
-      emailsMatch(meeting.accountManager, currentUser)
-      || emailsMatch(meeting.salesPerson, currentUser)
-      || emailsMatch(meeting.createdBy, currentUser)
-    ));
-  }, [allMeetings, canViewAllMeetings, currentUser]);
+    return allMeetings.filter((meeting) => meetingBelongsToCurrentUser(meeting, currentUser, availableUsers));
+  }, [allMeetings, canViewAllMeetings, currentUser, availableUsers]);
 
   const agentOptions = useMemo(() => {
     const fromMeetings = visibleMeetings.map((meeting) => meeting.agencyName);
+    if (!canViewAllMeetings) return uniqueSorted(fromMeetings);
     const fromLeads = (Array.isArray(leads) ? leads : [])
       .filter((lead) => (Array.isArray(lead.followUps) ? lead.followUps : []).some((f) => f.type === 'Meeting'))
       .map((lead) => lead.agencyName);
     return uniqueSorted([...fromMeetings, ...fromLeads]);
-  }, [visibleMeetings, leads]);
+  }, [visibleMeetings, leads, canViewAllMeetings]);
   const managerOptions = useMemo(
     () => uniqueSorted(visibleMeetings.map((meeting) => meeting.accountManager || '')).map((email) => ({
       value: email,
@@ -506,14 +501,14 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
     [visibleMeetings, availableUsers]
   );
   const cityOptions = useMemo(
-    () => uniqueSorted([
+    () => uniqueSorted(canViewAllMeetings ? [
       ...visibleMeetings.map((meeting) => meeting.city || ''),
       ...(Array.isArray(leads) ? leads : []).flatMap((lead) => {
         const contacts = Array.isArray(lead.contacts) ? lead.contacts : [];
         return contacts.map((contact) => String(contact.city || '').trim());
       }),
-    ]),
-    [visibleMeetings, leads]
+    ] : visibleMeetings.map((meeting) => meeting.city || '')),
+    [visibleMeetings, leads, canViewAllMeetings]
   );
 
   const filteredMeetings = useMemo(() => {
@@ -559,6 +554,15 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
       return { key, primary, others };
     }).sort((a, b) => meetingTimeMs(a.primary) - meetingTimeMs(b.primary));
   }, [filteredMeetings]);
+
+  useEffect(() => {
+    setMeetingPage(1);
+  }, [agentFilter, managerFilter, cityFilter, selectedDate, dateFromFilter, dateToFilter, meetingsPerPage]);
+
+  const meetingPageCount = Math.max(1, Math.ceil(meetingThreads.length / meetingsPerPage) || 1);
+  const safeMeetingPage = Math.min(meetingPage, meetingPageCount);
+  const meetingPageStart = (safeMeetingPage - 1) * meetingsPerPage;
+  const visibleMeetingThreads = meetingThreads.slice(meetingPageStart, meetingPageStart + meetingsPerPage);
 
   const selectedDateKey = selectedDate ? localDateKey(selectedDate) : '';
 
@@ -1370,8 +1374,9 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
           </div>
         </div>
         {meetingThreads.length > 0 ? (
+          <>
           <ul className="space-y-4">
-            {meetingThreads.map((thread) => {
+            {visibleMeetingThreads.map((thread) => {
               const isExpanded = Boolean(expandedThreads[thread.key]);
               const hasThread = thread.others.length > 0;
               // Agenda stays normal white — no selected-date color wash on this section.
@@ -1415,6 +1420,17 @@ export const ItineraryDisplay: React.FC<MeetingPlannerProps> = ({
               );
             })}
           </ul>
+          <SimplePagination
+            currentPage={safeMeetingPage}
+            totalPages={meetingPageCount}
+            totalItems={meetingThreads.length}
+            itemsPerPage={meetingsPerPage}
+            onPageChange={setMeetingPage}
+            onItemsPerPageChange={setMeetingsPerPage}
+            startIndex={meetingPageStart}
+            endIndex={meetingPageStart + visibleMeetingThreads.length}
+          />
+          </>
         ) : (
           <div className="text-center py-8 sm:py-12 bg-white rounded-xl shadow-sm border border-slate-200 px-4">
             <h3 className="text-lg sm:text-xl font-semibold text-slate-700">No Meetings Scheduled</h3>

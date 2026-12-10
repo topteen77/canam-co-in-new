@@ -107,6 +107,62 @@ function invalidateLeadsColumnsCache() {
     _leadsColumns = null;
 }
 
+const LEAD_LOOKUP_INDEXES = [
+    { name: 'idx_leads_firebase_id', column: 'firebase_id' },
+    { name: 'idx_leads_id', column: 'id' },
+];
+
+/** Point lookups for follow-up writes. id and firebase_id are TEXT and were unindexed, so each call scanned the whole leads table. */
+export async function ensureLeadLookupIndexes() {
+    const table = await getLeadsTable();
+    const tableName = String(table).replace(/`/g, '');
+    const cols = await getLeadsColumns();
+    const [existing] = await db.query(
+        `SELECT INDEX_NAME AS name
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+        [tableName]
+    );
+    const have = new Set((existing || []).map((row) => row.name));
+    const created = [];
+    for (const index of LEAD_LOOKUP_INDEXES) {
+        if (have.has(index.name)) continue;
+        const column = [...cols].find((c) => String(c).toLowerCase() === index.column);
+        if (!column) continue;
+        await db.query(`ALTER TABLE ${table} ADD INDEX \`${index.name}\` (\`${column}\`(64))`);
+        created.push(index.name);
+    }
+    return { created };
+}
+
+function leadKeyColumns(cols) {
+    const list = [...cols];
+    const idCol = list.find((c) => String(c).toLowerCase() === 'id') || null;
+    const firebaseIdCol = list.find((c) => String(c).toLowerCase() === 'firebase_id') || null;
+    const pkCol = list.find((c) => String(c).toLowerCase() === 'master_id') || null;
+    // The app id is firebase_id for almost every lead. The id column is blank on those rows.
+    const lookupCols = [];
+    if (firebaseIdCol) lookupCols.push(firebaseIdCol);
+    if (idCol && idCol !== firebaseIdCol) lookupCols.push(idCol);
+    return { idCol, firebaseIdCol, pkCol, lookupCols };
+}
+
+async function findLeadRow(rawId, { selectSql = '*', lock = false, connection = null } = {}) {
+    const table = await getLeadsTable();
+    const cols = await getLeadsColumns();
+    const keys = leadKeyColumns(cols);
+    const runner = connection || db;
+    const lockSql = lock ? ' FOR UPDATE' : '';
+    for (const col of keys.lookupCols) {
+        const [rows] = await runner.query(
+            `SELECT ${selectSql} FROM ${table} WHERE \`${col}\` = ? LIMIT 1${lockSql}`,
+            [rawId]
+        );
+        if (rows && rows[0]) return { ...keys, row: rows[0], matchedCol: col };
+    }
+    return { ...keys, row: null, matchedCol: null };
+}
+
 /** Ensure leads table has a column to store why a lead was marked Lost. */
 export async function ensureLostReasonColumn() {
     const table = await getLeadsTable();
@@ -202,30 +258,9 @@ export const getLeadById = async (id) => {
     const rawId = id == null ? '' : String(id).trim();
     if (!rawId || rawId === 'undefined' || rawId === 'null') return null;
 
-    const table = await getLeadsTable();
-    const cols = await getLeadsColumns();
-    const colList = [...cols];
-    const idCol = colList.find((c) => c.toLowerCase() === 'id') || 'id';
-    const firebaseIdCol = colList.find((c) => c.toLowerCase() === 'firebase_id') || 'firebase_id';
-
-    const clauses = [];
-    const params = [];
-    if (idCol) {
-        clauses.push(`\`${idCol}\` = ?`);
-        params.push(rawId);
-    }
-    if (firebaseIdCol) {
-        clauses.push(`\`${firebaseIdCol}\` = ?`);
-        params.push(rawId);
-    }
-    if (clauses.length === 0) return null;
-
-    const [rows] = await db.query(
-        `SELECT * FROM ${table} WHERE ${clauses.join(' OR ')} LIMIT 1`,
-        params
-    );
-    if (!rows || rows.length === 0) return null;
-    return mapLeadRow(rows[0], idCol, firebaseIdCol);
+    const found = await findLeadRow(rawId);
+    if (!found.row) return null;
+    return mapLeadRow(found.row, found.idCol || 'id', found.firebaseIdCol || 'firebase_id');
 };
 
 function parsePortalTrainingRemarks(remarks) {
@@ -344,34 +379,15 @@ export const updateLead = async (id, updates) => {
     if (fields.length === 0) return { success: true };
     const updatedAtCol = (await resolveColumnName('updatedAt')) || (await resolveColumnName('updated_at')) || 'updatedAt';
     fields.push(`\`${updatedAtCol}\` = NOW()`);
+    const found = await findLeadRow(rawId, { selectSql: '`master_id` AS masterId' });
+    if (!found.row) {
+        throw new Error('No lead found with this id or row was not changed. Check that the lead exists and the id is correct.');
+    }
     const table = await getLeadsTable();
-    const cols = await getLeadsColumns();
-    const colList = [...cols];
-    const idCol = colList.find((c) => c.toLowerCase() === 'id');
-    const firebaseIdCol = colList.find((c) => c.toLowerCase() === 'firebase_id');
-
-    const runUpdate = (whereCol, whereVal) => {
-        const q = `UPDATE ${table} SET ${fields.join(', ')} WHERE \`${whereCol}\` = ?`;
-        return db.execute(q, [...values, whereVal]);
-    };
-
-    const isNumericId = /^\d+$/.test(rawId);
-    // iapply_crm: id column is TEXT — always pass string for id column so WHERE id = ? matches
-    const idValAsString = rawId;
-    const idValAsNumber = isNumericId ? parseInt(rawId, 10) : null;
-    let result;
-    if (firebaseIdCol && !isNumericId) {
-        [result] = await runUpdate(firebaseIdCol, rawId);
-    }
-    if ((!result || result.affectedRows === 0) && idCol) {
-        [result] = await runUpdate(idCol, idValAsString);
-    }
-    if ((!result || result.affectedRows === 0) && idCol && idValAsNumber != null) {
-        [result] = await runUpdate(idCol, idValAsNumber);
-    }
-    if ((!result || result.affectedRows === 0) && firebaseIdCol) {
-        [result] = await runUpdate(firebaseIdCol, rawId);
-    }
+    const whereCol = found.pkCol || found.matchedCol;
+    const whereVal = found.pkCol ? found.row.masterId : rawId;
+    const q = `UPDATE ${table} SET ${fields.join(', ')} WHERE \`${whereCol}\` = ?`;
+    const [result] = await db.execute(q, [...values, whereVal]);
     if (!result || result.affectedRows === 0) {
         throw new Error('No lead found with this id or row was not changed. Check that the lead exists and the id is correct.');
     }
@@ -411,60 +427,45 @@ export const appendFollowUp = async (id, newFollowUp) => {
     }
 
     const table = await getLeadsTable();
-    const cols = await getLeadsColumns();
-    const colList = [...cols];
-    const idCol = colList.find((c) => c.toLowerCase() === 'id');
-    const firebaseIdCol = colList.find((c) => c.toLowerCase() === 'firebase_id');
     const followUpsCol = (await resolveColumnName('followUps')) || 'followUps';
-    
-    // 1. Fetch current follow-ups
-    let query = `SELECT \`${followUpsCol}\` FROM ${table} WHERE `;
-    let whereCol = idCol || firebaseIdCol || 'id';
-    query += `\`${whereCol}\` = ?`;
-    
-    // We try id first, then firebase_id if needed, but for simplicity let's use the first available
-    const [rows] = await db.query(query, [rawId]);
-    
-    if (!rows || rows.length === 0) {
-        // Try the other column if it exists
-        if (idCol && firebaseIdCol) {
-            const otherCol = whereCol === idCol ? firebaseIdCol : idCol;
-            const [rows2] = await db.query(`SELECT \`${followUpsCol}\` FROM ${table} WHERE \`${otherCol}\` = ?`, [rawId]);
-            if (rows2 && rows2.length > 0) return await proceedWithAppend(rawId, otherCol, rows2[0][followUpsCol], newFollowUp);
-        }
-        throw new Error('Lead not found');
-    }
+    const updatedAtCol = (await resolveColumnName('updatedAt')) || 'updatedAt';
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const found = await findLeadRow(rawId, {
+            selectSql: `\`master_id\` AS masterId, \`${followUpsCol}\` AS followUps`,
+            lock: true,
+            connection,
+        });
+        if (!found.row) throw new Error('Lead not found');
 
-    return await proceedWithAppend(rawId, whereCol, rows[0][followUpsCol], newFollowUp);
+        let currentFollowUps = parseJsonField(found.row.followUps, []);
+        if (!Array.isArray(currentFollowUps)) currentFollowUps = [];
+        const updatedFollowUps = [...currentFollowUps, newFollowUp];
+        const whereCol = found.pkCol || found.matchedCol;
+        const whereVal = found.pkCol ? found.row.masterId : rawId;
+        await connection.execute(
+            `UPDATE ${table} SET \`${followUpsCol}\` = ?, \`${updatedAtCol}\` = NOW() WHERE \`${whereCol}\` = ?`,
+            [JSON.stringify(updatedFollowUps), whereVal]
+        );
+        await connection.commit();
+        return { success: true };
+    } catch (error) {
+        try { await connection.rollback(); } catch (_) { /* already closed */ }
+        throw error;
+    } finally {
+        connection.release();
+    }
 };
 
-async function proceedWithAppend(id, whereCol, followUpsRaw, newFollowUp) {
-    const table = await getLeadsTable();
-    const followUpsCol = (await resolveColumnName('followUps')) || 'followUps';
-    let currentFollowUps = parseJsonField(followUpsRaw, []);
-    if (!Array.isArray(currentFollowUps)) currentFollowUps = [];
-    
-    const updatedFollowUps = [...currentFollowUps, newFollowUp];
-    const updatedAtCol = (await resolveColumnName('updatedAt')) || 'updatedAt';
-    
-    const q = `UPDATE ${table} SET \`${followUpsCol}\` = ?, \`${updatedAtCol}\` = NOW() WHERE \`${whereCol}\` = ?`;
-    await db.execute(q, [JSON.stringify(updatedFollowUps), id]);
-    return { success: true };
-}
-
 export const deleteLead = async (id) => {
+    const rawId = id == null ? '' : String(id).trim();
+    if (!rawId) return { success: true };
+    const found = await findLeadRow(rawId, { selectSql: '`master_id` AS masterId' });
+    if (!found.row) return { success: true };
     const table = await getLeadsTable();
-    const cols = await getLeadsColumns();
-    const colList = [...cols];
-    const idCol = colList.find((c) => c.toLowerCase() === 'id');
-    const firebaseIdCol = colList.find((c) => c.toLowerCase() === 'firebase_id');
-    const whereVal = /^\d+$/.test(String(id)) ? parseInt(id, 10) : String(id);
-    if (idCol) {
-        const [result] = await db.execute(`DELETE FROM ${table} WHERE \`${idCol}\` = ?`, [whereVal]);
-        if (result.affectedRows > 0) return { success: true };
-    }
-    if (firebaseIdCol) {
-        await db.execute(`DELETE FROM ${table} WHERE \`${firebaseIdCol}\` = ?`, [String(id)]);
-    }
+    const whereCol = found.pkCol || found.matchedCol;
+    const whereVal = found.pkCol ? found.row.masterId : rawId;
+    await db.execute(`DELETE FROM ${table} WHERE \`${whereCol}\` = ?`, [whereVal]);
     return { success: true };
 };
