@@ -426,6 +426,7 @@ const LeadCard: React.FC<{
                 leadId: lead.id,
                 leadName: lead.agencyName,
                 contactName: firstContact.name,
+                contacts: lead.contacts,
                 userEmail: currentUser,
               });
             }}
@@ -999,7 +1000,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                                             <div className="flex items-center gap-2">
                                                 {firstContact.phone && (
                                                   <>
-                                                    {showCallIcon && <button type="button" title="Call" className="text-slate-400 hover:text-indigo-600" onClick={(e) => { e.stopPropagation(); void placeCrmCall({ phone: firstContact.phone || '', leadId: lead.id, leadName: lead.agencyName, contactName: firstContact.name, userEmail: currentUser }); }}><PhoneIcon className="h-4 w-4" /></button>}
+                                                    {showCallIcon && <button type="button" title="Call" className="text-slate-400 hover:text-indigo-600" onClick={(e) => { e.stopPropagation(); void placeCrmCall({ phone: firstContact.phone || '', leadId: lead.id, leadName: lead.agencyName, contactName: firstContact.name, contacts: lead.contacts, userEmail: currentUser }); }}><PhoneIcon className="h-4 w-4" /></button>}
                                                     <a href={createWhatsAppUrl(firstContact.phone)} title="WhatsApp" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-green-600"><WhatsAppIcon className="h-4 w-4" /></a>
                                                   </>
                                                 )}

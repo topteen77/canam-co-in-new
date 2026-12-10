@@ -844,6 +844,7 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                       leadId: lead.id,
                                       leadName: lead.agencyName,
                                       contactName: firstContact.name,
+                                      contacts: lead.contacts,
                                       userEmail: currentUser,
                                     });
                                 }}
@@ -1353,6 +1354,7 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                       leadId: lead.id,
                                       leadName: lead.agencyName,
                                       contactName: firstContact.name,
+                                      contacts: lead.contacts,
                                       userEmail: currentUser,
                                     });
                       }}

@@ -839,6 +839,14 @@ app.post('/api/kommuno/click-to-call', async (req, res) => {
     res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
+app.post('/api/kommuno/cancel', async (req, res) => {
+  try {
+    const result = await kommunoService.cancelLiveCall(req.body || {});
+    res.json(result);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message || 'Could not cancel call' });
+  }
+});
 app.get('/api/admin/call-recordings', authenticateToken, requireAdmin, async (req, res) => {
   try {
     res.json(await kommunoService.listStoredRecordings(req.query || {}));

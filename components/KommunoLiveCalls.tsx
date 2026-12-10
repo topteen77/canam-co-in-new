@@ -115,6 +115,23 @@ export default function KommunoLiveCalls({ userEmail, onOpenLead }: KommunoLiveC
                   Open lead
                 </button>
               )}
+              {!ended && (
+                <button
+                  type="button"
+                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                  onClick={() => {
+                    setCalls((prev) => prev.filter((item) => item.sessionId !== call.sessionId));
+                    setHidden((prev) => ({ ...prev, [call.sessionId]: call.status || '' }));
+                    void apiClient.post('/kommuno/cancel', {
+                      sessionId: call.sessionId,
+                      userEmail,
+                      customerNumber: call.customerNumber,
+                    }).catch(() => {});
+                  }}
+                >
+                  Cancel call
+                </button>
+              )}
               {ended && (call.recordingUrl || call.recordingSaved) && (
                 <CallRecordingPlay id={call.id} available={Boolean(call.recordingSaved)} />
               )}

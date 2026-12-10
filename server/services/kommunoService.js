@@ -1173,6 +1173,42 @@ export async function liveForUser(email) {
   return calls;
 }
 
+export async function cancelLiveCall({ sessionId, userEmail, customerNumber } = {}) {
+  await ensureTable();
+  const sid = String(sessionId || '').trim();
+  const emailKey = String(userEmail || '').trim().toLowerCase();
+  const digits = last10(customerNumber);
+  if (sid) {
+    await db.query(
+      `UPDATE ${TABLE} SET status = 'cancelled', call_reason = 'cancelled', updated_at = NOW()
+       WHERE session_id = ? AND status IN ('initiated', 'ringing', 'connected')`,
+      [sid]
+    );
+    return { ok: true };
+  }
+  if (emailKey && digits.length >= 10) {
+    await db.query(
+      `UPDATE ${TABLE} SET status = 'cancelled', call_reason = 'cancelled', updated_at = NOW()
+       WHERE LOWER(COALESCE(user_email, agent_email, '')) = ?
+         AND RIGHT(REGEXP_REPLACE(COALESCE(customer_number, ''), '[^0-9]', ''), 10) = ?
+         AND status IN ('initiated', 'ringing', 'connected')
+         AND updated_at >= DATE_SUB(NOW(), INTERVAL 5 MINUTE)`,
+      [emailKey, digits]
+    );
+    return { ok: true };
+  }
+  if (emailKey) {
+    await db.query(
+      `UPDATE ${TABLE} SET status = 'cancelled', call_reason = 'cancelled', updated_at = NOW()
+       WHERE LOWER(COALESCE(user_email, agent_email, '')) = ?
+         AND status IN ('initiated', 'ringing')
+         AND updated_at >= DATE_SUB(NOW(), INTERVAL 5 MINUTE)`,
+      [emailKey]
+    );
+  }
+  return { ok: true };
+}
+
 export function recordingIsStored(url) {
   const name = String(url || '').split('?')[0].split('/').pop();
   const file = recordingFilePath(name);

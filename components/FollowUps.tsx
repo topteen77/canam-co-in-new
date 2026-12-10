@@ -1168,12 +1168,12 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
                       <div className="fu-filter-field">
                         <label htmlFor="fu-sort-filter">Sort</label>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap sm:flex-nowrap gap-2">
                           <select
                             id="fu-sort-filter"
                             value={sortBy}
                             onChange={(e) => setSortBy(e.target.value as 'date' | 'type' | 'status' | 'agency' | 'assignedTo' | 'lastUpdated' | 'agentTier')}
-                            className="flex-1"
+                            className="flex-1 min-w-[120px]"
                           >
                             <option value="date">Date</option>
                             <option value="type">Type</option>
@@ -1192,17 +1192,20 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           >
                             {sortOrder === 'asc' ? '↑' : '↓'}
                           </button>
-                          <button
-                            type="button"
-                            onClick={sortByAgentTier}
-                            className={`app-icon-btn px-3 whitespace-nowrap rounded-lg border bg-white hover:bg-slate-50 ${
-                              sortBy === 'agentTier'
-                                ? 'border-indigo-400 text-indigo-800'
-                                : 'border-slate-200 text-slate-700'
-                            }`}
+                          <select
+                            id="fu-agent-tier-filter"
+                            aria-label="Agent tier"
+                            value={agencyCategoryFilter}
+                            onChange={(e) => setAgencyCategoryFilter(e.target.value)}
+                            className="min-w-[115px] rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700"
                           >
-                            Agent tier
-                          </button>
+                            <option value="all">Agent tier</option>
+                            {AGENT_CATEGORIES.map((tier) => (
+                              <option key={tier} value={tier}>
+                                {tier}
+                              </option>
+                            ))}
+                          </select>
                           <button
                             type="button"
                             onClick={applySearch}
