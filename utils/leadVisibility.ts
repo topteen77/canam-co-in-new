@@ -94,9 +94,6 @@ export function resolveLeadSource<T>(opts: {
   // Admins already receive every lead as assignedLeads.
   // Non-admins stay on that assigned set. City, search, status, and the
   // other filters narrow it — they must not switch the list to allLeads.
-  void opts.isAdmin;
-  void opts.allLeads;
-  void opts.filters;
   return {
     sourceLeads: opts.assignedLeads,
     isSearchingAllLeads: false,

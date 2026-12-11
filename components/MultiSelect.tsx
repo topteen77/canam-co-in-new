@@ -15,6 +15,7 @@ interface MultiSelectProps {
   className?: string;
   disabled?: boolean;
   maxHeight?: string;
+  showSelectedTags?: boolean;
 }
 
 export const MultiSelect: React.FC<MultiSelectProps> = ({
@@ -25,7 +26,8 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
   label,
   className = '',
   disabled = false,
-  maxHeight = "200px"
+  maxHeight = "200px",
+  showSelectedTags = true
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -127,7 +129,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
       )}
       
       <div
-        className={`w-full px-3 py-2 text-left bg-white border border-slate-300 rounded-lg shadow-sm cursor-pointer flex items-center justify-between transition-all ${
+        className={`w-full h-[40px] px-3 text-sm text-left bg-white border border-slate-300 rounded-lg shadow-sm cursor-pointer flex items-center justify-between gap-1 transition-all ${
           disabled ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'hover:border-slate-400'
         } ${isOpen ? 'ring-2 ring-indigo-500 border-indigo-500' : ''}`}
         onClick={() => !disabled && setIsOpen(!isOpen)}
@@ -136,7 +138,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
           {getDisplayText()}
         </span>
         
-        <div className="flex items-center space-x-1">
+        <div className="flex items-center space-x-1 shrink-0">
           {safeSelectedValues.length > 0 && !disabled && (
             <button
               type="button"
@@ -144,7 +146,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
                 e.stopPropagation();
                 handleClearAll();
               }}
-              className="text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100"
+              className="inline-flex items-center justify-center h-5 w-5 text-xs leading-none text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
               title="Clear all"
             >
               ✕
@@ -162,7 +164,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg animate-fadeIn overflow-hidden">
+        <div className="absolute left-0 z-50 w-full min-w-[200px] mt-1 bg-white border border-slate-200 rounded-lg shadow-lg animate-fadeIn overflow-hidden">
           {/* Search input */}
           <div className="p-2 border-b border-slate-200">
             <input
@@ -241,7 +243,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
       )}
       
       {/* Selected tags display (optional, can be commented out if too cluttered) */}
-      {safeSelectedValues.length > 0 && !isOpen && (
+      {showSelectedTags && safeSelectedValues.length > 0 && !isOpen && (
         <div className="flex flex-wrap gap-1 mt-2">
           {safeSelectedValues.slice(0, 5).map((value, idx) => {
             const option = safeOptions.find(o => o.value === value);

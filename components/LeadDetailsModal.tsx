@@ -911,75 +911,31 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                 </div>
               </div>
 
-{/* Assignment Information */}
-            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
-              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
-                👥 Assignment
-              </h3>
-              <div className="space-y-3">
-                {wrapField('accountManager', (
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1">👤 Account Manager</label>
-                  {isEditing ? (
-                    <select
-                      value={editData.accountManager || lead.accountManager}
-                      onChange={(e) => setEditData(prev => ({ ...prev, accountManager: e.target.value }))}
-                      className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
-                    >
-                      <option value="">Select Account Manager</option>
-                      <option value={currentUser}>
-                        Me ({getUserDisplayName(currentUser)}) - Current User ({currentUser})
-                      </option>
-                      {availableUsers.filter(user => user.role === 'Account Manager' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
-                        <option key={user.id ?? user.email ?? `am-${idx}`} value={user.email}>{userSelectLabel(user)}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.accountManager ? formatPersonWithEmail(lead.accountManager) : 'Not assigned'}</p>
-                  )}
+<div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">⭐ Agent Category</label>
+                    {isEditing ? (
+                      <select
+                        value={editData.agentCategory || lead.agentCategory}
+                        onChange={(e) => setEditData(prev => ({ ...prev, agentCategory: e.target.value as any }))}
+                        className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
+                      >
+                        <option value="Beginner">Beginner</option>
+                        <option value="Bronze">Bronze</option>
+                        <option value="Silver">Silver</option>
+                        <option value="Gold">Gold</option>
+                        <option value="Diamond">Diamond</option>
+                        <option value="Platinum">Platinum</option>
+                      </select>
+                    ) : (
+                      <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.agentCategory}</p>
+                    )}
+                  </div>
                 </div>
-                ))}
-
-                {wrapField('salesPerson', (
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1">💼 Sales Person</label>
-                  {isEditing ? (
-                    <select
-                      value={editData.salesPerson || lead.salesPerson}
-                      onChange={(e) => setEditData(prev => ({ ...prev, salesPerson: e.target.value }))}
-                      className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
-                    >
-                      <option value="">Select Sales Person</option>
-                      <option value={currentUser}>
-                        Me ({getUserDisplayName(currentUser)}) - Current User ({currentUser})
-                      </option>
-                      {availableUsers.filter(user => user.role === 'Sales' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
-                        <option key={user.id ?? user.email ?? `sp-${idx}`} value={user.email}>{userSelectLabel(user)}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.salesPerson ? getUserDisplayName(lead.salesPerson) : 'Not assigned'}</p>
-                  )}
-                </div>
-                ))}
-
-                {wrapField('createdBy', (
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1">✍️ Created By</label>
-                  <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{getUserDisplayName(lead.createdBy)}</p>
-                </div>
-                ))}
-
-                {wrapField('createdAt', (
-                <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1">📅 Created At</label>
-                  <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{formatDate(lead.createdAt)}</p>
-                </div>
-                ))}
               </div>
-            </div>
-            </div>
-            <div className="lg:col-span-2 space-y-4">
+
+
 {/* Contact Information */}
             {wrapField(
               activeHighlightField === 'phone'
@@ -992,7 +948,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
               <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
                 📞 Contact Information
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 {/* 🟢 SAFE FIX: Ensure lead.contacts is an array */}
                 {(Array.isArray(lead.contacts) ? lead.contacts : []).map((contact, index) => (
                   <div key={index} className="bg-gradient-to-br from-blue-50 to-indigo-50 p-3 rounded-lg border border-blue-200">
@@ -1074,33 +1030,75 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
             </div>
             ))}
 
-<div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
-                <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
-                  ⭐ Agent Category
-                </h3>
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1">⭐ Agent Category</label>
-                    {isEditing ? (
-                      <select
-                        value={editData.agentCategory || lead.agentCategory}
-                        onChange={(e) => setEditData(prev => ({ ...prev, agentCategory: e.target.value as any }))}
-                        className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
-                      >
-                        <option value="Beginner">Beginner</option>
-                        <option value="Bronze">Bronze</option>
-                        <option value="Silver">Silver</option>
-                        <option value="Gold">Gold</option>
-                        <option value="Diamond">Diamond</option>
-                        <option value="Platinum">Platinum</option>
-                      </select>
-                    ) : (
-                      <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.agentCategory}</p>
-                    )}
-                  </div>
+{/* Assignment Information */}
+            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
+              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
+                👥 Assignment
+              </h3>
+              <div className="space-y-3">
+                {wrapField('accountManager', (
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1">👤 Account Manager</label>
+                  {isEditing ? (
+                    <select
+                      value={editData.accountManager || lead.accountManager}
+                      onChange={(e) => setEditData(prev => ({ ...prev, accountManager: e.target.value }))}
+                      className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
+                    >
+                      <option value="">Select Account Manager</option>
+                      <option value={currentUser}>
+                        Me ({getUserDisplayName(currentUser)}) - Current User ({currentUser})
+                      </option>
+                      {availableUsers.filter(user => user.role === 'Account Manager' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
+                        <option key={user.id ?? user.email ?? `am-${idx}`} value={user.email}>{userSelectLabel(user)}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.accountManager ? formatPersonWithEmail(lead.accountManager) : 'Not assigned'}</p>
+                  )}
                 </div>
-              </div>
+                ))}
 
+                {wrapField('salesPerson', (
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1">💼 Sales Person</label>
+                  {isEditing ? (
+                    <select
+                      value={editData.salesPerson || lead.salesPerson}
+                      onChange={(e) => setEditData(prev => ({ ...prev, salesPerson: e.target.value }))}
+                      className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800"
+                    >
+                      <option value="">Select Sales Person</option>
+                      <option value={currentUser}>
+                        Me ({getUserDisplayName(currentUser)}) - Current User ({currentUser})
+                      </option>
+                      {availableUsers.filter(user => user.role === 'Sales' || user.role === 'Admin' || user.role === 'SubAdmin').map((user, idx) => (
+                        <option key={user.id ?? user.email ?? `sp-${idx}`} value={user.email}>{userSelectLabel(user)}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{lead.salesPerson ? getUserDisplayName(lead.salesPerson) : 'Not assigned'}</p>
+                  )}
+                </div>
+                ))}
+
+                {wrapField('createdBy', (
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1">✍️ Created By</label>
+                  <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{getUserDisplayName(lead.createdBy)}</p>
+                </div>
+                ))}
+
+                {wrapField('createdAt', (
+                <div>
+                  <label className="block text-sm font-bold text-slate-800 mb-1">📅 Created At</label>
+                  <p className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border">{formatDate(lead.createdAt)}</p>
+                </div>
+                ))}
+              </div>
+            </div>
+            </div>
+            <div className="lg:col-span-2 space-y-4">
             <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
               <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
                 🏷️ Tags

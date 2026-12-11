@@ -751,9 +751,10 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
                   onUploadComplete={handleCompletionPhotoUpload}
                   onUploadError={handlePhotoUploadError}
                   disabled={isSubmitting}
-                  maxFileSize={50}
-                  compressionQuality={0.7}
+                  maxFileSize={12}
+                  compressionQuality={0.5}
                   showCameraInGallery={true}
+                  alreadyAdded={completionPhotos.length}
                 />
               </div>
 
@@ -1132,9 +1133,10 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
                 onUploadComplete={handleCheckInPhotoUpload}
                 onUploadError={handlePhotoUploadError}
                 disabled={isSubmitting}
-                maxFileSize={50}
-                compressionQuality={0.7}
+                maxFileSize={12}
+                compressionQuality={0.5}
                 showCameraInGallery={true}
+                alreadyAdded={checkInPhotos.length}
               />
             </div>
 

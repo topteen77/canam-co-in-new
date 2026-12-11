@@ -25,7 +25,7 @@ type ViewModeType = 'list' | 'board' | 'compact' | 'mobile-cards';
 
 interface LeadsDashboardProps {
   leads: Lead[];
-  /** Full lead catalog so AMs can search (e.g. by city) beyond their own assigned leads. */
+  /** Full catalog kept for callers. List filters do not use it to show other people's leads. */
   allLeads?: Lead[];
   onSelectLead: (lead: Lead, followUpId?: string) => void;
   onAddLead: () => void;
@@ -1211,6 +1211,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
   const [showMyLeadsOnly, setShowMyLeadsOnly] = useState(false);
   const [showFollowUpsOnly, setShowFollowUpsOnly] = useState(false);
   const [showMissedFollowUpsOnly, setShowMissedFollowUpsOnly] = useState(false);
+  const [showNoFollowUpsOnly, setShowNoFollowUpsOnly] = useState(false);
   const [leadsPerPage, setLeadsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
@@ -1221,8 +1222,8 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
   const { title = "Partner Leads" } = props;
 
   const isUserFilteredView = !props.isAdmin && props.currentUser;
-  const { sourceLeads, isSearchingAllLeads } = resolveLeadSource({
-    isAdmin: props.isAdmin || !props.currentUser,
+  const { sourceLeads, isSearchingAllLeads } = resolveLeadSource<Lead>({
+    isAdmin: Boolean(props.isAdmin || !props.currentUser),
     assignedLeads: props.leads,
     allLeads: props.allLeads,
     filters,
@@ -1265,6 +1266,9 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
       });
       if (!hasMissedFollowUp) return false;
     }
+
+    // "No Follow Ups" filter - show only leads with zero follow-ups
+    if (showNoFollowUpsOnly && safeFollowUps.length > 0) return false;
     
     if (filters.status.length > 0 && !filters.status.includes(lead.status)) return false;
     if (filters.category.length > 0 && !filters.category.includes(lead.agentCategory)) return false;
@@ -1377,7 +1381,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
   // Reset to first page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [filters, leadsPerPage, showMyLeadsOnly, showFollowUpsOnly, showMissedFollowUpsOnly]);
+  }, [filters, leadsPerPage, showMyLeadsOnly, showFollowUpsOnly, showMissedFollowUpsOnly, showNoFollowUpsOnly]);
 
   // Calculate selected leads that are currently filtered
   const selectedFilteredLeads = props.selectedLeads?.filter(leadId => 
@@ -1495,6 +1499,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
     setShowMyLeadsOnly(false);
     setShowFollowUpsOnly(false);
     setShowMissedFollowUpsOnly(false);
+    setShowNoFollowUpsOnly(false);
   };
 
   const applySearch = () => {
@@ -1623,6 +1628,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
                 setShowFollowUpsOnly(!showFollowUpsOnly);
                 if (!showFollowUpsOnly) {
                   setShowMissedFollowUpsOnly(false); // Deselect missed follow-ups when selecting follow-ups
+                  setShowNoFollowUpsOnly(false);
                 }
               }}
               className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors flex-shrink-0 ${
@@ -1640,6 +1646,7 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
                 setShowMissedFollowUpsOnly(!showMissedFollowUpsOnly);
                 if (!showMissedFollowUpsOnly) {
                   setShowFollowUpsOnly(false); // Deselect follow-ups when selecting missed follow-ups
+                  setShowNoFollowUpsOnly(false);
                 }
               }}
               className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors flex-shrink-0 ${
@@ -1650,6 +1657,24 @@ export const ItineraryForm: React.FC<LeadsDashboardProps> = (props) => {
               title="Show only leads with missed follow-ups"
             >
               Missed Follow Ups
+            </button>
+            {/* No Follow Ups Button */}
+            <button
+              onClick={() => {
+                setShowNoFollowUpsOnly(!showNoFollowUpsOnly);
+                if (!showNoFollowUpsOnly) {
+                  setShowFollowUpsOnly(false);
+                  setShowMissedFollowUpsOnly(false);
+                }
+              }}
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors flex-shrink-0 ${
+                showNoFollowUpsOnly
+                  ? 'bg-rose-300 text-rose-900 border-2 border-rose-500 shadow-md font-semibold'
+                  : 'bg-rose-100 text-rose-800 border border-rose-300 hover:bg-rose-200'
+              }`}
+              title="Show only leads with no follow-ups"
+            >
+              No Follow Ups
             </button>
             <button
               onClick={() => setFilters(prev => ({ ...prev, category: [] }))}

@@ -284,7 +284,10 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   }, [highlightDateKey, meetingThreads]);
 
   // Get unique values for filter dropdowns safely — include check-in-only names so none are missing
-  const uniqueUsers = [...new Set(scopedCheckIns.map(m => m.username).filter(Boolean))];
+  const uniqueUsers: string[] = [];
+  for (const meeting of scopedCheckIns) {
+    if (meeting.username && !uniqueUsers.includes(meeting.username)) uniqueUsers.push(meeting.username);
+  }
 
   const uniqueLeadOptions = useMemo(() => {
     const byId = new Map<string, { value: string; label: string }>();
@@ -314,7 +317,12 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
     return [...byId.values(), ...byName.values()].sort((a, b) => a.label.localeCompare(b.label));
   }, [leads, scopedCheckIns]);
 
-  const uniqueOutcomes = [...new Set(scopedCheckIns.map(m => m.meetingOutcome).filter(Boolean))];
+  const uniqueOutcomes: string[] = [];
+  for (const meeting of scopedCheckIns) {
+    if (meeting.meetingOutcome && !uniqueOutcomes.includes(meeting.meetingOutcome)) {
+      uniqueOutcomes.push(meeting.meetingOutcome);
+    }
+  }
 
   const clearFilters = () => {
     setFilters({

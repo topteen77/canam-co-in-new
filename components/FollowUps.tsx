@@ -11,6 +11,12 @@ import { UserFilterOptions } from './UserFilterOptions';
 import { isInactiveUser } from '../utils/userSelect';
 import { followUpBelongsToUser } from '../utils/userDataScope';
 import { parseMeetingNotesMeta } from './MeetingLeadFacts';
+import { MultiSelect } from './MultiSelect';
+
+const AGENT_TIER_OPTIONS = AGENT_CATEGORIES.map((tier) => ({
+  value: tier,
+  label: tier,
+}));
 
 
 function ClampedNote({ label, text }: { label?: string; text: string }) {
@@ -73,7 +79,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
   // Filter states
   const [userFilter, setUserFilter] = useState<string>('all');
-  const [agencyCategoryFilter, setAgencyCategoryFilter] = useState<string>('all');
+  const [agencyCategoryFilter, setAgencyCategoryFilter] = useState<string[]>([]);
   const [typeFilter, setTypeFilter] = useState<string>('all');
 
   // New filters
@@ -89,9 +95,19 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
     to: string;
   }>({ from: '', to: '' });
 
-  const [appliedFilters, setAppliedFilters] = useState({
+  const [appliedFilters, setAppliedFilters] = useState<{
+    user: string;
+    category: string[];
+    type: string;
+    agency: string;
+    search: string;
+    dateFrom: string;
+    dateTo: string;
+    updatedFrom: string;
+    updatedTo: string;
+  }>({
     user: 'all',
-    category: 'all',
+    category: [],
     type: 'all',
     agency: '',
     search: '',
@@ -197,6 +213,11 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
   // History modal state
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [countDetailModal, setCountDetailModal] = useState<{
+    leadId: string;
+    agencyName: string;
+    mode: 'followups' | 'meetings';
+  } | null>(null);
 
   // Debug information visibility state
   const [showDebugInfo, setShowDebugInfo] = useState(false);
@@ -372,8 +393,10 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
         );
 
       // Agency Category filter
-      const agencyCategoryMatches = appliedFilters.category === 'all' ||
-        (leadForFilter?.agentCategory === appliedFilters.category);
+      const agencyCategoryMatches =
+        appliedFilters.category.length === 0 ||
+        (Boolean(leadForFilter?.agentCategory) &&
+          appliedFilters.category.includes(leadForFilter!.agentCategory!));
 
       // Type filter
       const typeMatches = appliedFilters.type === 'all' || followUp.type.toLowerCase() === appliedFilters.type.toLowerCase();
@@ -1019,8 +1042,10 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           User: {appliedFilters.user === 'unassigned' ? 'Unassigned' : getUserDisplayName(appliedFilters.user)}
                         </span>
                       )}
-                      {appliedFilters.category !== 'all' && (
-                        <span className="lead-chip bg-amber-50 text-amber-800 border-amber-200">Category: {appliedFilters.category}</span>
+                      {appliedFilters.category.length > 0 && (
+                        <span className="lead-chip bg-amber-50 text-amber-800 border-amber-200">
+                          Agent tier: {appliedFilters.category.join(', ')}
+                        </span>
                       )}
                       {appliedFilters.type !== 'all' && (
                         <span className="lead-chip bg-emerald-50 text-emerald-800 border-emerald-200">Type: {appliedFilters.type}</span>
@@ -1081,18 +1106,13 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
                       <div className="fu-filter-field">
                         <label htmlFor="fu-category-filter">Agency Category</label>
-                        <select
-                          id="fu-category-filter"
-                          value={agencyCategoryFilter}
-                          onChange={(e) => setAgencyCategoryFilter(e.target.value)}
-                        >
-                          <option value="all">All Categories</option>
-                          {AGENT_CATEGORIES.map(category => (
-                            <option key={category} value={category}>
-                              {category}
-                            </option>
-                          ))}
-                        </select>
+                        <MultiSelect
+                          options={AGENT_TIER_OPTIONS}
+                          selectedValues={agencyCategoryFilter}
+                          onChange={setAgencyCategoryFilter}
+                          placeholder="All Categories"
+                          showSelectedTags={false}
+                        />
                       </div>
 
                       <div className="fu-filter-field">
@@ -1177,12 +1197,12 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
                       <div className="fu-filter-field">
                         <label htmlFor="fu-sort-filter">Sort</label>
-                        <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                           <select
                             id="fu-sort-filter"
                             value={sortBy}
                             onChange={(e) => setSortBy(e.target.value as 'date' | 'type' | 'status' | 'agency' | 'assignedTo' | 'lastUpdated' | 'agentTier')}
-                            className="flex-1 min-w-[120px]"
+                            className="flex-1 min-w-[120px] h-[40px]"
                           >
                             <option value="date">Date</option>
                             <option value="type">Type</option>
@@ -1195,30 +1215,25 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           <button
                             type="button"
                             onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
-                            className="app-icon-btn px-3 border border-slate-200 rounded-lg bg-white hover:bg-slate-50 text-slate-700"
+                            className="app-icon-btn h-[40px] px-3 border border-slate-200 rounded-lg bg-white hover:bg-slate-50 text-slate-700"
                             title={`Sort ${sortOrder === 'asc' ? 'Descending' : 'Ascending'}`}
                             aria-label={`Sort ${sortOrder === 'asc' ? 'descending' : 'ascending'}`}
                           >
                             {sortOrder === 'asc' ? '↑' : '↓'}
                           </button>
-                          <select
-                            id="fu-agent-tier-filter"
-                            aria-label="Agent tier"
-                            value={agencyCategoryFilter}
-                            onChange={(e) => setAgencyCategoryFilter(e.target.value)}
-                            className="min-w-[115px] rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700"
-                          >
-                            <option value="all">Agent tier</option>
-                            {AGENT_CATEGORIES.map((tier) => (
-                              <option key={tier} value={tier}>
-                                {tier}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="min-w-[140px]">
+                            <MultiSelect
+                              options={AGENT_TIER_OPTIONS}
+                              selectedValues={agencyCategoryFilter}
+                              onChange={setAgencyCategoryFilter}
+                              placeholder="Agent tier"
+                              showSelectedTags={false}
+                            />
+                          </div>
                           <button
                             type="button"
                             onClick={applySearch}
-                            className="app-icon-btn px-3 whitespace-nowrap rounded-lg border border-indigo-500 bg-white text-indigo-700 hover:bg-indigo-50"
+                            className="app-icon-btn h-[40px] px-3 whitespace-nowrap rounded-lg border border-indigo-500 bg-white text-indigo-700 hover:bg-indigo-50"
                           >
                             Search Now
                           </button>
@@ -1258,7 +1273,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                         type="button"
                         onClick={() => {
                           setUserFilter('all');
-                          setAgencyCategoryFilter('all');
+                          setAgencyCategoryFilter([]);
                           setTypeFilter('all');
                           setAgencyNameFilter('');
                           setSearchTerm('');
@@ -1266,7 +1281,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                           setLastUpdatedRangeFilter({ from: '', to: '' });
                           setAppliedFilters({
                             user: 'all',
-                            category: 'all',
+                            category: [],
                             type: 'all',
                             agency: '',
                             search: '',
@@ -1281,13 +1296,15 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                       >
                         Clear Filters
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleDownloadExcel}
-                        className="bg-emerald-600 text-white hover:bg-emerald-700"
-                      >
-                        Download Excel
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={handleDownloadExcel}
+                          className="bg-emerald-600 text-white hover:bg-emerald-700"
+                        >
+                          Download Excel
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1315,6 +1332,13 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                     <div className="space-y-2.5 mb-8">
                       {paginatedFollowUps.map((followUp, index) => {
                         const lead = leadFor(followUp.leadId);
+                        const leadFollowUps = Array.isArray(lead?.followUps) ? lead.followUps : [];
+                        const totalFollowUpsCount = leadFollowUps.length;
+                        const leadMeetings = leadFollowUps.filter(
+                          (fu) => String(fu.type || '').toLowerCase() === 'meeting'
+                        );
+                        const meetingsPlannedCount = leadMeetings.filter((fu) => fu.status !== 'Done').length;
+                        const meetingsDoneCount = leadMeetings.filter((fu) => fu.status === 'Done').length;
                         const assignedUser = lead?.accountManager || followUp.assignedTo;
                         const assignedName = assignedUser ? formatPersonWithEmail(assignedUser) : null;
                         const isOverdue = new Date(followUp.date) < new Date() && followUp.status === 'Planned';
@@ -1468,6 +1492,37 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                                 Delete
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCountDetailModal({
+                                  leadId: followUp.leadId,
+                                  agencyName: followUp.agencyName,
+                                  mode: 'followups',
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:border-slate-300 cursor-pointer transition-colors"
+                              title="Click to view all follow-ups for this lead"
+                            >
+                              Total Follow-ups: <strong className="font-semibold text-slate-900">{totalFollowUpsCount}</strong>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCountDetailModal({
+                                  leadId: followUp.leadId,
+                                  agencyName: followUp.agencyName,
+                                  mode: 'meetings',
+                                });
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100 hover:border-indigo-300 cursor-pointer transition-colors"
+                              title="Click to view planned and completed meetings for this lead"
+                            >
+                              Meetings: <strong className="font-semibold">{meetingsPlannedCount}</strong> Planned ·{' '}
+                              <strong className="font-semibold">{meetingsDoneCount}</strong> Done
+                            </button>
                           </div>
                         </article>
                         );
@@ -1879,6 +1934,101 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
           )}
         </Modal>
       )}
+
+      {/* Count Detail Modal (All Follow-ups / Meetings for Lead) */}
+      {countDetailModal && (() => {
+        const modalLead = leadFor(countDetailModal.leadId);
+        const allItems = Array.isArray(modalLead?.followUps) ? modalLead!.followUps : [];
+        const items = (
+          countDetailModal.mode === 'meetings'
+            ? allItems.filter((fu) => String(fu.type || '').toLowerCase() === 'meeting')
+            : allItems
+        )
+          .slice()
+          .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+
+        const plannedCount = items.filter((fu) => fu.status !== 'Done').length;
+        const doneCount = items.filter((fu) => fu.status === 'Done').length;
+
+        return (
+          <Modal
+            onClose={() => setCountDetailModal(null)}
+            title={`${countDetailModal.mode === 'meetings' ? 'Meetings' : 'All Follow-ups'} - ${countDetailModal.agencyName}`}
+            maxWidth="max-w-3xl"
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-900">
+                    Total: {items.length}
+                  </span>
+                  <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800 font-medium">
+                    Planned: {plannedCount}
+                  </span>
+                  <span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-emerald-800 font-medium">
+                    Done: {doneCount}
+                  </span>
+                </div>
+                {modalLead && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCountDetailModal(null);
+                      handleLeadNameClick(modalLead);
+                    }}
+                    className="text-indigo-600 hover:text-indigo-800 font-semibold"
+                  >
+                    Open Lead Details →
+                  </button>
+                )}
+              </div>
+
+              {items.length === 0 ? (
+                <div className="py-8 text-center text-sm text-slate-500">
+                  No {countDetailModal.mode === 'meetings' ? 'meetings' : 'follow-ups'} recorded for this lead.
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+                  {items.map((item, idx) => {
+                    const assignee = item.assignedTo || modalLead?.accountManager || '';
+                    return (
+                      <div
+                        key={item.id || `item-${idx}`}
+                        className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-base leading-none" aria-hidden>
+                              {getTypeIcon(item.type)}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-slate-900">
+                                {item.type}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {formatDate(item.date)}
+                                {assignee ? ` · ${formatPersonWithEmail(assignee)}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`lead-chip whitespace-nowrap shrink-0 ${getStatusColor(item.status)}`}>
+                            {item.status}
+                          </span>
+                        </div>
+                        {item.notes && (
+                          <p className="mt-2 text-xs text-slate-700 whitespace-pre-wrap break-words bg-slate-50 rounded-lg px-2.5 py-2 border border-slate-100">
+                            {item.notes}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </Modal>
+        );
+      })()}
 
       {/* Follow-up History Modal */}
       {isHistoryModalOpen && editingFollowUp && (

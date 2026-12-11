@@ -1,93 +1,10 @@
-import React, { useState, useRef } from 'react';
+import React, { useRef, useState } from 'react';
+import { meetingPhotoLimits, prepareMeetingPhoto } from '../utils/meetingPhoto';
 
 const waitForPaint = () =>
   new Promise<void>((resolve) => {
     requestAnimationFrame(() => setTimeout(resolve, 30));
   });
-
-const isSlowDevice = () => {
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const lowMemory = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4;
-  const fewCores = (navigator.hardwareConcurrency || 8) <= 4;
-  return mobile || lowMemory || fewCores;
-};
-
-const blobToDataUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Could not read the prepared photo'));
-    reader.readAsDataURL(blob);
-  });
-
-const compressImage = (file: File, quality: number): Promise<string> => {
-  return new Promise(async (resolve, reject) => {
-    const slow = isSlowDevice();
-    const maxEdge = slow ? 1280 : 1600;
-    const jpegQuality = slow ? Math.min(quality, 0.62) : quality;
-    let bitmap: ImageBitmap | null = null;
-
-    try {
-      if (typeof createImageBitmap === 'function') {
-        bitmap = await createImageBitmap(file);
-      }
-    } catch {
-      bitmap = null;
-    }
-
-    const draw = (source: CanvasImageSource, sourceWidth: number, sourceHeight: number) => {
-      const scale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight));
-      const width = Math.max(1, Math.round(sourceWidth * scale));
-      const height = Math.max(1, Math.round(sourceHeight * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('This phone could not prepare the photo');
-      ctx.drawImage(source, 0, 0, width, height);
-      canvas.toBlob(async (blob) => {
-        bitmap?.close();
-        if (!blob) {
-          reject(new Error('Could not prepare the photo'));
-          return;
-        }
-        try {
-          resolve(await blobToDataUrl(blob));
-        } catch (error) {
-          reject(error);
-        }
-      }, 'image/jpeg', jpegQuality);
-    };
-
-    if (bitmap) {
-      try {
-        draw(bitmap, bitmap.width, bitmap.height);
-        return;
-      } catch (error) {
-        bitmap.close();
-        reject(error);
-        return;
-      }
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      try {
-        draw(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
-      } catch (error) {
-        reject(error);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error('Could not open this photo'));
-    };
-    img.src = objectUrl;
-  });
-};
 
 interface EnhancedPhotoUploadProps {
   onUploadComplete: (photos: string[], fileSize?: string) => void;
@@ -96,6 +13,7 @@ interface EnhancedPhotoUploadProps {
   maxFileSize?: number; // in MB
   compressionQuality?: number; // 0.1 to 1.0
   showCameraInGallery?: boolean; // Show camera option in file picker
+  alreadyAdded?: number;
 }
 
 export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
@@ -104,13 +22,17 @@ export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
   disabled = false,
   maxFileSize = 50, // 50MB default
   compressionQuality = 0.7, // 70% quality
-  showCameraInGallery = false
+  showCameraInGallery = false,
+  alreadyAdded = 0,
 }) => {
+  const limits = meetingPhotoLimits();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [compressionProgress, setCompressionProgress] = useState(0);
   const [statusText, setStatusText] = useState('');
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const roomLeft = Math.max(0, limits.maxPhotos - alreadyAdded);
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = event.target.files;
@@ -123,32 +45,38 @@ export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
         onUploadError('Please select only image files');
         return false;
       }
-      if (file.size > maxFileSize * 1024 * 1024) {
-        onUploadError(`File size must be less than ${maxFileSize}MB. Large files will be compressed.`);
+      const inputCap = Math.min(maxFileSize, limits.maxInputBytes / (1024 * 1024));
+      if (file.size > inputCap * 1024 * 1024) {
+        onUploadError(`This phone can take photos under ${Math.round(inputCap)}MB. Take a new picture instead of a very large one.`);
         return false;
       }
       return true;
     });
     
-    if (validFiles.length === 0) {
-      // Clear input if no valid files
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
+
+    if (validFiles.length === 0) return;
+
+    const batch = validFiles.slice(0, roomLeft);
+    if (batch.length < validFiles.length) {
+      onUploadError(limits.lowMemory
+        ? `This phone can keep ${limits.maxPhotos} meeting photos. Extra pictures were skipped.`
+        : `Only ${limits.maxPhotos} photos can be added.`);
+    }
+    if (batch.length === 0) {
+      onUploadError(limits.lowMemory
+        ? `This phone can keep ${limits.maxPhotos} meeting photos. Remove one to add another.`
+        : `Only ${limits.maxPhotos} photos can be added.`);
       return;
     }
     
-    setSelectedFiles(validFiles);
+    setSelectedFiles(batch);
     setUploading(true);
     setCompressionProgress(8);
-    setStatusText(validFiles.length === 1 ? 'Photo received. Preparing it…' : `${validFiles.length} photos received. Preparing them…`);
+    setStatusText(batch.length === 1 ? 'Photo received. Preparing it…' : `${batch.length} photos received. Preparing them one by one…`);
     await waitForPaint();
-    await uploadPhotos(validFiles);
-    
-    // Clear the input so the same file can be selected again
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    await uploadPhotos(batch);
   };
 
   const uploadPhotos = async (filesToUpload?: File[]) => {
@@ -174,27 +102,17 @@ export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
         await waitForPaint();
         
         try {
-          const compressedDataUrl = await compressImage(file, compressionQuality);
+          const compressedDataUrl = await prepareMeetingPhoto(file, {
+            ...limits,
+            quality: Math.min(limits.quality, compressionQuality),
+          });
           compressedPhotos.push(compressedDataUrl);
           setCompressionProgress(((i + 1) / files.length) * 100);
           setStatusText(`Photo ${i + 1} of ${files.length} is ready`);
           await waitForPaint();
         } catch (error) {
-          console.error(`❌ Failed to compress photo ${i + 1}:`, error);
-          // Fallback to original if compression fails
-          const reader = new FileReader();
-          const fallbackPromise = new Promise<string>((resolve, reject) => {
-            reader.onload = () => resolve(reader.result as string);
-            reader.onerror = () => reject(new Error('Failed to read file'));
-            reader.readAsDataURL(file);
-          });
-          
-          try {
-             const fallbackDataUrl = await fallbackPromise;
-             compressedPhotos.push(fallbackDataUrl);
-          } catch (readError) {
-              console.error('Failed to read file even without compression', readError);
-          }
+          console.error(`❌ Failed to prepare photo ${i + 1}:`, error);
+          onUploadError(error instanceof Error ? error.message : 'This photo could not be prepared on this phone.');
         }
       }
 
@@ -227,9 +145,8 @@ export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
     }
   };
 
-  const openFileDialog = () => {
-    fileInputRef.current?.click();
-  };
+  const openCamera = () => cameraInputRef.current?.click();
+  const openGallery = () => galleryInputRef.current?.click();
 
   const getFileSizeText = (file: File) => {
     const sizeInMB = (file.size / (1024 * 1024)).toFixed(1);
@@ -261,26 +178,64 @@ export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
     <div className="space-y-4 p-4 border-2 border-green-400 rounded-lg bg-green-50">
       <h3 className="text-lg font-bold text-green-800">📸 Enhanced Photo Upload</h3>
       
-      <div className="text-center">
+      <div className="text-center space-y-2">
         <input
-          ref={fileInputRef}
+          ref={cameraInputRef}
           type="file"
-          multiple
           accept="image/*"
-          capture={showCameraInGallery ? "environment" : undefined}
+          capture="environment"
           onChange={handleFileSelect}
           className="hidden"
         />
-        
-        <button
-          type="button"
-          onClick={openFileDialog}
-          disabled={disabled || uploading}
-          className="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 font-semibold flex items-center justify-center gap-2"
-        >
-          {uploading ? 'Please wait…' : '📸 Take or choose photo'}
-        </button>
+        <input
+          ref={galleryInputRef}
+          type="file"
+          multiple={!limits.lowMemory}
+          accept="image/*"
+          onChange={handleFileSelect}
+          className="hidden"
+        />
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <button
+            type="button"
+            onClick={openCamera}
+            disabled={disabled || uploading || roomLeft === 0}
+            className="flex-1 min-h-[44px] px-4 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 font-semibold"
+          >
+            {uploading ? 'Please wait…' : 'Take photo'}
+          </button>
+          {showCameraInGallery && (
+            <button
+              type="button"
+              onClick={openGallery}
+              disabled={disabled || uploading || roomLeft === 0}
+              className="flex-1 min-h-[44px] px-4 py-3 bg-white text-green-800 border border-green-300 rounded-lg hover:bg-green-100 disabled:opacity-50 font-semibold"
+            >
+              Choose from gallery
+            </button>
+          )}
+        </div>
+        {limits.lowMemory && (
+          <p className="text-xs text-green-900">This phone keeps {limits.maxPhotos} smaller photos so the meeting screen stays open.</p>
+        )}
       </div>
+
+      {uploading && (
+        <div className="space-y-2 rounded-lg border border-green-200 bg-white p-3" role="status" aria-live="polite">
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <span className="font-medium text-green-900">{statusText || 'Preparing your photo…'}</span>
+            <span className="tabular-nums text-green-800">{Math.round(compressionProgress)}%</span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-green-100">
+            <div
+              className="h-2.5 rounded-full bg-green-600 transition-all duration-300"
+              style={{ width: `${Math.max(compressionProgress, 8)}%` }}
+            />
+          </div>
+          <p className="text-xs text-slate-600">Keep this screen open. One photo is prepared at a time.</p>
+        </div>
+      )}
 
       {getCompressionWarning()}
 
@@ -303,22 +258,6 @@ export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
               </div>
             ))}
           </div>
-          
-          {uploading && (
-            <div className="space-y-2 rounded-lg border border-green-200 bg-white p-3" role="status" aria-live="polite">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="font-medium text-green-900">{statusText || 'Preparing your photo…'}</span>
-                <span className="tabular-nums text-green-800">{Math.round(compressionProgress)}%</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-green-100">
-                <div
-                  className="h-2.5 rounded-full bg-green-600 transition-all duration-300"
-                  style={{ width: `${Math.max(compressionProgress, 8)}%` }}
-                />
-              </div>
-              <p className="text-xs text-slate-600">Keep this screen open. A phone photo can take a few seconds.</p>
-            </div>
-          )}
           
           <div className="flex gap-2">
             {/* Note: The main upload logic is now automatic in handleFileSelect.
@@ -347,10 +286,9 @@ export const EnhancedPhotoUpload: React.FC<EnhancedPhotoUploadProps> = ({
       <div className="text-xs text-gray-600 bg-white p-2 rounded border">
         <p><strong>📋 Upload Guidelines:</strong></p>
         <ul className="list-disc list-inside space-y-1 mt-1">
-          <li>Maximum file size: {maxFileSize}MB per photo</li>
-          <li>Large photos will be automatically compressed</li>
-          <li>Compression maintains quality while reducing file size</li>
-          <li>Multiple photos supported</li>
+          <li>Photos are reduced before they are saved, so small phones do not freeze</li>
+          <li>{limits.lowMemory ? `Up to ${limits.maxPhotos} photos on this phone` : `Up to ${limits.maxPhotos} photos`}</li>
+          <li>Take one photo, wait until it says ready, then take the next</li>
         </ul>
       </div>
     </div>
