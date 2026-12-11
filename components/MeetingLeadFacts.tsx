@@ -93,6 +93,31 @@ export function splitStartAndEndNotes(text: string): { startNote: string; endNot
 }
 
 /** Split packed meeting notes into AM/Admin-facing highlight fields. */
+/** Colour set for the meeting outcome box, keyed by outcome status. */
+export function getOutcomeTone(outcome: string): {
+  box: string;
+  label: string;
+  value: string;
+} {
+  const key = String(outcome || '').trim().toLowerCase();
+  if (/cancel/.test(key)) {
+    return { box: 'bg-rose-50', label: 'text-rose-700/80', value: 'text-rose-950' };
+  }
+  if (/resched/.test(key)) {
+    return { box: 'bg-amber-50', label: 'text-amber-700/80', value: 'text-amber-950' };
+  }
+  if (/no.?show/.test(key)) {
+    return { box: 'bg-orange-50', label: 'text-orange-700/80', value: 'text-orange-950' };
+  }
+  if (/online/.test(key)) {
+    return { box: 'bg-indigo-50', label: 'text-indigo-700/80', value: 'text-indigo-950' };
+  }
+  if (/success|complete|done|won|closed/.test(key)) {
+    return { box: 'bg-emerald-50', label: 'text-emerald-700/80', value: 'text-emerald-950' };
+  }
+  return { box: 'bg-slate-50', label: 'text-slate-500', value: 'text-slate-800' };
+}
+
 export function parseMeetingNotesMeta(notes: string, explicitEndNotes = ''): {
   durationLabel: string;
   rescheduleReason: string;
@@ -245,6 +270,7 @@ export const MeetingLeadFacts: React.FC<{
     .trim()
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  const outcomeTone = getOutcomeTone(outcomeLabel);
   const hasNotesMeta = Boolean(
     notesMeta.durationLabel
     || notesMeta.rescheduleReason
@@ -271,9 +297,9 @@ export const MeetingLeadFacts: React.FC<{
               <p className="mt-0.5 text-sm font-semibold text-sky-950 break-words">{notesMeta.rescheduleReason}</p>
             </div>
           ) : outcomeLabel ? (
-            <div className={`bg-emerald-50 px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700/80">Meeting outcome</p>
-              <p className="mt-0.5 text-sm font-bold text-emerald-950 break-words">{outcomeLabel}</p>
+            <div className={`${outcomeTone.box} px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
+              <p className={`text-[10px] font-bold uppercase tracking-wider ${outcomeTone.label}`}>Meeting outcome</p>
+              <p className={`mt-0.5 text-sm font-bold break-words ${outcomeTone.value}`}>{outcomeLabel}</p>
             </div>
           ) : null}
           {(notesMeta.startNote || notesMeta.endNote) ? (
@@ -385,9 +411,9 @@ export const MeetingLeadFacts: React.FC<{
               <p className="mt-0.5 text-sm font-semibold text-sky-950 break-words">{notesMeta.rescheduleReason}</p>
             </div>
           ) : outcomeLabel ? (
-            <div className={`bg-emerald-50 px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700/80">Meeting outcome</p>
-              <p className="mt-0.5 text-sm font-bold text-emerald-950 break-words">{outcomeLabel}</p>
+            <div className={`${outcomeTone.box} px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
+              <p className={`text-[10px] font-bold uppercase tracking-wider ${outcomeTone.label}`}>Meeting outcome</p>
+              <p className={`mt-0.5 text-sm font-bold break-words ${outcomeTone.value}`}>{outcomeLabel}</p>
             </div>
           ) : notesMeta.durationLabel ? (
             <div className="bg-slate-50 px-3 py-2.5 sm:col-span-2">
