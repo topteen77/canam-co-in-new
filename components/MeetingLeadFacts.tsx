@@ -108,8 +108,8 @@ export function parseMeetingNotesMeta(notes: string, explicitEndNotes = ''): {
   const durationMatch = text.match(/Duration:\s*(\d+)\s*min\.?/i);
   if (durationMatch) {
     durationLabel = `${durationMatch[1]} min`;
-    text = text.replace(durationMatch[0], ' ').trim();
   }
+  text = text.replace(/Duration:\s*\d+\s*min\.?/gi, ' ').trim();
 
   const rescheduleMatches = [...text.matchAll(/Rescheduled\s*\(([^)]+)\)\s*:\s*([^\n]+)/gi)];
   if (rescheduleMatches.length) {
@@ -215,7 +215,9 @@ export const MeetingLeadFacts: React.FC<{
   /** Check-in / completion outcome shown beside Duration. */
   meetingOutcome?: string;
   onOpenFollowUps?: (lead: Lead) => void;
-}> = ({ lead, meetingNotes, endNotes, meetingOutcome, onOpenFollowUps }) => {
+  /** Completed-meeting card and details: duration, outcome, and notes only. */
+  meetingOnly?: boolean;
+}> = ({ lead, meetingNotes, endNotes, meetingOutcome, onOpenFollowUps, meetingOnly = false }) => {
   if (!lead) return null;
 
   const followUps = safeFollowUps(lead);
@@ -252,6 +254,39 @@ export const MeetingLeadFacts: React.FC<{
   );
   const canOpenFollowUps = followUpCount > 0 && typeof onOpenFollowUps === 'function';
 
+  if (meetingOnly) {
+    if (!hasNotesMeta) return null;
+    return (
+      <div className="mt-2 w-full rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-px bg-slate-100">
+          {notesMeta.durationLabel ? (
+            <div className="bg-violet-50 px-3 py-2.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-violet-700/80">Duration</p>
+              <p className="mt-0.5 text-sm font-bold text-violet-950 tabular-nums">{notesMeta.durationLabel}</p>
+            </div>
+          ) : null}
+          {notesMeta.rescheduleReason ? (
+            <div className={`bg-sky-50 px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-700/80">Reschedule reason</p>
+              <p className="mt-0.5 text-sm font-semibold text-sky-950 break-words">{notesMeta.rescheduleReason}</p>
+            </div>
+          ) : outcomeLabel ? (
+            <div className={`bg-emerald-50 px-3 py-2.5 ${notesMeta.durationLabel ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700/80">Meeting outcome</p>
+              <p className="mt-0.5 text-sm font-bold text-emerald-950 break-words">{outcomeLabel}</p>
+            </div>
+          ) : null}
+          {(notesMeta.startNote || notesMeta.endNote) ? (
+            <div className="bg-white px-3 py-2.5 sm:col-span-3 space-y-2.5">
+              <NoteClamp label="Start note" text={notesMeta.startNote} />
+              <NoteClamp label="End note" text={notesMeta.endNote} />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-2 w-full rounded-xl border border-slate-200 bg-white overflow-hidden">
       <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 bg-slate-50 border-b border-slate-100">
@@ -267,7 +302,7 @@ export const MeetingLeadFacts: React.FC<{
         ))}
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-100">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-slate-100">
         <div className="bg-indigo-50/60 px-3 py-2.5">
           <MetaItem label="Primary POC">
             {pocName || phoneForCall ? (

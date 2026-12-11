@@ -211,6 +211,7 @@ const LeadCard: React.FC<{
   };
   const onboardingDateStr = formatOnboardingDate(lead.onboardingDate);
 
+  const canCallThisLead = canMutateLead(lead, { currentUser, isAdmin, users: availableUsers });
   const relation = getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers });
   const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin, users: availableUsers });
   const contactName = (firstContact.name || '').trim();
@@ -406,10 +407,13 @@ const LeadCard: React.FC<{
       <div className="mt-3 pt-3 border-t border-slate-100">
         <div className="flex gap-2">
         {firstContact.phone && showCallIcon && (
+          <span title={canCallThisLead ? `Call ${firstContact.phone}` : 'Not your lead'} className="flex-1 min-w-0 inline-flex">
           <button
+            type="button"
+            disabled={!canCallThisLead}
             onClick={(e) => {
               e.stopPropagation();
-              // Track call action
+              if (!canCallThisLead) return;
               if (currentUser) {
                 trackCallAction(
                   currentUser,
@@ -430,12 +434,12 @@ const LeadCard: React.FC<{
                 userEmail: currentUser,
               });
             }}
-            className="lead-card-cta flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2 text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
-            title={`Call ${firstContact.phone}`}
+            className={`lead-card-cta w-full min-w-0 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg ${canCallThisLead ? 'text-white bg-emerald-600 hover:bg-emerald-700' : 'text-slate-500 bg-slate-200 cursor-not-allowed'}`}
           >
             <PhoneIcon className="w-4 h-4 flex-shrink-0" />
             <span>Call</span>
           </button>
+          </span>
         )}
         
         {firstContact.phone && (
@@ -927,6 +931,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                             const safeFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
                             const safeContacts = Array.isArray(lead.contacts) ? lead.contacts : [];
                             const firstContact = safeContacts[0] || {};
+                            const canCallThisLead = canMutateLead(lead, { currentUser, isAdmin, users: availableUsers });
 
                             const todayStr = new Date().toDateString();
                             const hasMeetingToday = safeFollowUps.some(f => f.type === 'Meeting' && new Date(f.date).toDateString() === todayStr);
@@ -1000,7 +1005,22 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                                             <div className="flex items-center gap-2">
                                                 {firstContact.phone && (
                                                   <>
-                                                    {showCallIcon && <button type="button" title="Call" className="text-slate-400 hover:text-indigo-600" onClick={(e) => { e.stopPropagation(); void placeCrmCall({ phone: firstContact.phone || '', leadId: lead.id, leadName: lead.agencyName, contactName: firstContact.name, contacts: lead.contacts, userEmail: currentUser }); }}><PhoneIcon className="h-4 w-4" /></button>}
+                                                    {showCallIcon && (
+                                                      <span title={canCallThisLead ? 'Call' : 'Not your lead'} className="inline-flex">
+                                                        <button
+                                                          type="button"
+                                                          disabled={!canCallThisLead}
+                                                          className={canCallThisLead ? 'text-slate-400 hover:text-indigo-600' : 'text-slate-300 cursor-not-allowed'}
+                                                          onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            if (!canCallThisLead) return;
+                                                            void placeCrmCall({ phone: firstContact.phone || '', leadId: lead.id, leadName: lead.agencyName, contactName: firstContact.name, contacts: lead.contacts, userEmail: currentUser });
+                                                          }}
+                                                        >
+                                                          <PhoneIcon className="h-4 w-4" />
+                                                        </button>
+                                                      </span>
+                                                    )}
                                                     <a href={createWhatsAppUrl(firstContact.phone)} title="WhatsApp" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-green-600"><WhatsAppIcon className="h-4 w-4" /></a>
                                                   </>
                                                 )}

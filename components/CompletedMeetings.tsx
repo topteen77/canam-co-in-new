@@ -77,6 +77,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
+  const [photoBusyKey, setPhotoBusyKey] = useState('');
   const [expandedThreads, setExpandedThreads] = useState<Record<string, boolean>>({});
   const [localOutcomes, setLocalOutcomes] = useState<Record<string, string>>({});
   const [outcomeEditKey, setOutcomeEditKey] = useState<string | null>(null);
@@ -492,10 +493,45 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
     }
   };
 
+  const photosOnRecord = (record: { checkInPhotos?: string[]; completionPhotos?: string[] } | null | undefined) =>
+    [...(record?.checkInPhotos || []), ...(record?.completionPhotos || [])].filter((photo) => String(photo || '').trim());
+
   const openPhotoModal = (photos: string[], startIndex: number = 0) => {
-    setSelectedPhotos(photos);
-    setCurrentPhotoIndex(startIndex);
+    const ready = photos.filter((photo) => String(photo || '').trim());
+    if (ready.length === 0) {
+      setPhotoLoadError('No photos are stored for this meeting.');
+      return;
+    }
+    setPhotoLoadError('');
+    setSelectedPhotos(ready);
+    setCurrentPhotoIndex(Math.min(startIndex, ready.length - 1));
     setShowPhotoModal(true);
+  };
+
+  const openMeetingPhotos = async (meeting: MeetingCheckInRecord) => {
+    const ready = photosOnRecord(meeting);
+    if (ready.length > 0) {
+      openPhotoModal(ready, 0);
+      return;
+    }
+    const id = meeting.id || meeting.firebase_id;
+    if (!id) return;
+    const key = String(id);
+    setPhotoBusyKey(key);
+    setPhotoLoadError('');
+    try {
+      const res = await apiClient.get(`/meetings/${id}`);
+      const photos = photosOnRecord(res.data);
+      if (photos.length === 0) {
+        setPhotoLoadError('No photos are stored for this meeting.');
+        return;
+      }
+      openPhotoModal(photos, 0);
+    } catch {
+      setPhotoLoadError('Photos could not be loaded. Try again.');
+    } finally {
+      setPhotoBusyKey('');
+    }
   };
 
   const closePhotoModal = () => {
@@ -662,6 +698,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
               endNotes={endNotes}
               meetingOutcome={outcomeValue}
               onOpenFollowUps={openFollowUps}
+              meetingOnly
             />
           ) : null}
           {(createdByRaw || createdAtRaw) && (
@@ -713,13 +750,13 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
             {meetingPhotoCount(meeting) > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  if (allPhotos.length > 0) openPhotoModal(allPhotos);
-                  else setSelectedMeeting(meeting);
-                }}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100"
+                disabled={photoBusyKey === String(meeting.id || meeting.firebase_id || '')}
+                onClick={() => { void openMeetingPhotos(meeting); }}
+                className="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-60"
               >
-                📸 Photos ({meetingPhotoCount(meeting)})
+                {photoBusyKey === String(meeting.id || meeting.firebase_id || '')
+                  ? 'Opening photos…'
+                  : `📸 Photos (${meetingPhotoCount(meeting)})`}
               </button>
             )}
             <button
@@ -785,6 +822,9 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      {photoLoadError && !selectedMeeting ? (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{photoLoadError}</p>
+      ) : null}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold text-slate-800">Completed Meetings</h2>
@@ -1016,10 +1056,10 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
           onClick={() => setSelectedMeeting(null)}
         >
           <div
-            className="bg-white rounded-t-2xl sm:rounded-xl max-w-lg w-full max-h-[92dvh] overflow-y-auto shadow-xl"
+            className="bg-white rounded-t-2xl sm:rounded-xl max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5 border-b border-slate-200 bg-white pt-[max(0.75rem,env(safe-area-inset-top))]">
+            <div className="flex-shrink-0 flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5 border-b border-slate-200 bg-white pt-[max(0.75rem,env(safe-area-inset-top))]">
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Meeting Details</p>
                 {(() => {
@@ -1045,34 +1085,6 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                     </h3>
                   );
                 })()}
-                <MeetingLeadFacts
-                  lead={findLeadForMeeting(leads, selectedMeeting.leadId, selectedMeeting.leadName)}
-                  meetingNotes={[
-                    selectedMeeting.meetingDuration ? `Duration: ${selectedMeeting.meetingDuration} min.` : '',
-                    stripScheduledFollowUpId(selectedMeeting.notes),
-                  ]
-                    .filter(Boolean)
-                    .join('\n')}
-                  endNotes={String(selectedMeeting.completionNotes || '').trim()}
-                  meetingOutcome={resolveOutcome(selectedMeeting)}
-                  onOpenFollowUps={
-                    onSelectLead
-                      ? (lead) => onSelectLead(lead, LEAD_FOCUS.FOLLOWUPS)
-                      : undefined
-                  }
-                />
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {selectedMeeting.meetingStatus && (
-                    <span className="lead-chip bg-sky-50 text-sky-800 border-sky-200">
-                      {String(selectedMeeting.meetingStatus).charAt(0).toUpperCase() + String(selectedMeeting.meetingStatus).slice(1)}
-                    </span>
-                  )}
-                  {resolveOutcome(selectedMeeting) && (
-                    <span className={`lead-chip ${getOutcomeColor(resolveOutcome(selectedMeeting))}`}>
-                      {formatOutcomeLabel(resolveOutcome(selectedMeeting))}
-                    </span>
-                  )}
-                </div>
               </div>
               <button
                 onClick={() => setSelectedMeeting(null)}
@@ -1085,7 +1097,31 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <MeetingLeadFacts
+                lead={findLeadForMeeting(leads, selectedMeeting.leadId, selectedMeeting.leadName)}
+                meetingNotes={[
+                  selectedMeeting.meetingDuration ? `Duration: ${selectedMeeting.meetingDuration} min.` : '',
+                  stripScheduledFollowUpId(selectedMeeting.notes),
+                ]
+                  .filter(Boolean)
+                  .join('\n')}
+                endNotes={String(selectedMeeting.completionNotes || '').trim()}
+                meetingOutcome={resolveOutcome(selectedMeeting)}
+                meetingOnly
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {selectedMeeting.meetingStatus && (
+                  <span className="lead-chip bg-sky-50 text-sky-800 border-sky-200">
+                    {String(selectedMeeting.meetingStatus).charAt(0).toUpperCase() + String(selectedMeeting.meetingStatus).slice(1)}
+                  </span>
+                )}
+                {resolveOutcome(selectedMeeting) && (
+                  <span className={`lead-chip ${getOutcomeColor(resolveOutcome(selectedMeeting))}`}>
+                    {formatOutcomeLabel(resolveOutcome(selectedMeeting))}
+                  </span>
+                )}
+              </div>
               <section className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-1">
                 <div className="meeting-detail-row">
                   <div className="meeting-detail-label">User</div>
@@ -1169,15 +1205,6 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                     }
                     return null;
                   })()}
-                </section>
-              )}
-
-              {selectedMeeting.notes && (
-                <section>
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Notes</p>
-                  <p className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-[13px] leading-relaxed text-slate-800 whitespace-pre-wrap break-words">
-                    {selectedMeeting.notes}
-                  </p>
                 </section>
               )}
 

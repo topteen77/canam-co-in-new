@@ -825,9 +825,13 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                             </button>
                             <div className="flex items-center gap-1">
                               {firstContact.phone && showCallIcon && (
+                              <span title={canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }) ? `Call ${firstContact.phone}` : 'Not your lead'} className="inline-flex">
                               <button
+                                type="button"
+                                disabled={!canMutateLead(lead, { currentUser, isAdmin, users: availableUsers })}
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  if (!canMutateLead(lead, { currentUser, isAdmin, users: availableUsers })) return;
                                     if (currentUser) {
                                       trackCallAction(
                                         currentUser,
@@ -848,11 +852,11 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                       userEmail: currentUser,
                                     });
                                 }}
-                                className="p-1 text-green-600 hover:text-green-800 hover:bg-green-100 rounded"
-                                title={`Call ${firstContact.phone}`}
+                                className={`p-1 rounded ${canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }) ? 'text-green-600 hover:text-green-800 hover:bg-green-100' : 'text-slate-300 cursor-not-allowed'}`}
                               >
                                 📞
                               </button>
+                              </span>
                               )}
                               {firstContact.email && (
                                 <EmailLinkIconCompact 
@@ -1334,10 +1338,13 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                 <div className="text-base font-semibold text-blue-800 mb-3">⚡ Quick Actions</div>
                 <div className="space-y-2">
                   {firstContact.phone && showCallIcon && (
+                    <span title={canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }) ? 'Call Now' : 'Not your lead'} className="block">
                     <button
+                      type="button"
+                      disabled={!canMutateLead(lead, { currentUser, isAdmin, users: availableUsers })}
                       onClick={(e) => {
                         e.stopPropagation();
-                                  // Track call action
+                        if (!canMutateLead(lead, { currentUser, isAdmin, users: availableUsers })) return;
                                   if (currentUser) {
                                     trackCallAction(
                                       currentUser,
@@ -1358,11 +1365,12 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                       userEmail: currentUser,
                                     });
                       }}
-                      className="w-full flex items-center justify-center gap-3 px-4 py-3 bg-green-600 text-white rounded-xl text-base font-semibold hover:bg-green-700 transition-colors shadow-sm"
+                      className={`w-full flex items-center justify-center gap-3 px-4 py-3 rounded-xl text-base font-semibold transition-colors shadow-sm ${canMutateLead(lead, { currentUser, isAdmin, users: availableUsers }) ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}
                     >
                       <span className="text-xl">📞</span>
                       <span>Call Now</span>
                     </button>
+                    </span>
                   )}
                   
                   {firstContact.phone && (
@@ -1475,6 +1483,7 @@ Iapply.io`;
       {showContactPopup && selectedLeadContacts && (() => {
         // 🟢 SAFE FIX: Pre-calculate safe lists for Contact Popup
         const safeContacts = Array.isArray(selectedLeadContacts.contacts) ? selectedLeadContacts.contacts : [];
+        const canCallThisLead = canMutateLead(selectedLeadContacts, { currentUser, isAdmin, users: availableUsers });
         return (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -1516,9 +1525,11 @@ Iapply.io`;
                             <span className="text-slate-900 text-sm">{contact.phone}</span>
                           </div>
                           <div className="flex gap-1">
-                            {showCallIcon && <button
+                            {showCallIcon && <span title={canCallThisLead ? 'Call' : 'Not your lead'} className="inline-flex"><button
+                              type="button"
+                              disabled={!canCallThisLead}
                               onClick={() => {
-                                  // Track call action
+                                  if (!canCallThisLead) return;
                                   if (currentUser) {
                                     trackCallAction(
                                       currentUser,
@@ -1538,10 +1549,10 @@ Iapply.io`;
                                     userEmail: currentUser,
                                   });
                               }}
-                              className="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700"
+                              className={`px-3 py-1 text-xs rounded ${canCallThisLead ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}
                             >
                               Call
-                            </button>}
+                            </button></span>}
                             <button
                               onClick={() => {
                                 // Track WhatsApp action
@@ -1605,9 +1616,11 @@ Iapply.io`;
                             <span className="text-slate-900 text-sm">{contact.alternateMobile}</span>
                           </div>
                           <div className="flex gap-1">
-                            {showCallIcon && <button
+                            {showCallIcon && <span title={canCallThisLead ? 'Call' : 'Not your lead'} className="inline-flex"><button
+                              type="button"
+                              disabled={!canCallThisLead}
                               onClick={() => {
-                                  // Track call action
+                                  if (!canCallThisLead) return;
                                   if (currentUser) {
                                     trackCallAction(
                                       currentUser,
@@ -1627,10 +1640,10 @@ Iapply.io`;
                                     userEmail: currentUser,
                                   });
                               }}
-                              className="px-3 py-1 bg-green-600 text-white text-xs rounded hover:bg-green-700"
+                              className={`px-3 py-1 text-xs rounded ${canCallThisLead ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}
                             >
                               Call
-                            </button>}
+                            </button></span>}
                             <button
                               onClick={() => {
                                 // Track WhatsApp action
