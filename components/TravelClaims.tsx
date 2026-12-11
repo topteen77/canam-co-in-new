@@ -113,7 +113,7 @@ const TravelClaims: React.FC<TravelClaimsProps> = ({ currentUser, isAdmin }) => 
       setLoading(true);
       const [claimsRes, meetingsRes, attendanceRes, usersRes] = await Promise.all([
         apiClient.get('/travel-claims').catch(() => ({ data: [] })),
-        apiClient.get('/meetings/all').catch(() => ({ data: [] })),
+        apiClient.get('/meetings/all', { params: { photos: 0 } }).catch(() => ({ data: [] })),
         apiClient.get('/attendance/all').catch(() => ({ data: [] })),
         apiClient.get('/users').catch(() => ({ data: [] })),
       ]);

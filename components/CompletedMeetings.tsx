@@ -12,6 +12,7 @@ import { findLeadForMeeting, MeetingLeadFacts } from './MeetingLeadFacts';
 import { LEAD_FOCUS } from '../utils/leadFocus';
 import { meetingCheckInBelongsToUser } from '../utils/userDataScope';
 import { SimplePagination } from './SimplePagination';
+import { meetingPhotoCount } from '../utils/meetingPhoto';
 
 interface CompletedMeetingsProps {
   meetingCheckIns: MeetingCheckInRecord[];
@@ -72,6 +73,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   const [meetingPage, setMeetingPage] = useState(1);
   const [meetingsPerPage, setMeetingsPerPage] = useState(10);
   const [selectedMeeting, setSelectedMeeting] = useState<MeetingCheckInRecord | null>(null);
+  const [photoLoadError, setPhotoLoadError] = useState('');
   const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
@@ -80,6 +82,29 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
   const [outcomeEditKey, setOutcomeEditKey] = useState<string | null>(null);
   const [outcomeDraft, setOutcomeDraft] = useState('');
   const [outcomeSaving, setOutcomeSaving] = useState(false);
+
+  useEffect(() => {
+    if (!selectedMeeting || selectedMeeting.photosLoaded !== false) return;
+    if (meetingPhotoCount(selectedMeeting) === 0) return;
+    const id = selectedMeeting.id || selectedMeeting.firebase_id;
+    if (!id) return;
+    let cancelled = false;
+    setPhotoLoadError('');
+    apiClient.get(`/meetings/${id}`)
+      .then((res) => {
+        if (cancelled) return;
+        setSelectedMeeting((prev) => {
+          if (!prev) return prev;
+          const prevId = prev.id || prev.firebase_id;
+          if (String(prevId) !== String(id)) return prev;
+          return { ...prev, ...(res.data || {}), photosLoaded: true };
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setPhotoLoadError('Photos could not be loaded. Close this and try again.');
+      });
+    return () => { cancelled = true; };
+  }, [selectedMeeting]);
 
   // Non-admins only ever see their own check-ins. Date, lead, and search filters narrow that set.
   const scopedCheckIns = useMemo(() => {
@@ -685,13 +710,16 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
           ) : null}
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {allPhotos.length > 0 && (
+            {meetingPhotoCount(meeting) > 0 && (
               <button
                 type="button"
-                onClick={() => openPhotoModal(allPhotos)}
+                onClick={() => {
+                  if (allPhotos.length > 0) openPhotoModal(allPhotos);
+                  else setSelectedMeeting(meeting);
+                }}
                 className="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100"
               >
-                📸 Photos ({allPhotos.length})
+                📸 Photos ({meetingPhotoCount(meeting)})
               </button>
             )}
             <button
@@ -1153,6 +1181,10 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                 </section>
               )}
 
+              {selectedMeeting.photosLoaded === false && meetingPhotoCount(selectedMeeting) > 0 && (
+                <p className="text-sm text-slate-500">Loading photos…</p>
+              )}
+              {photoLoadError && <p className="text-sm text-red-600">{photoLoadError}</p>}
               {((selectedMeeting.checkInPhotos || []).length > 0 || (selectedMeeting.completionPhotos || []).length > 0) && (
                 <section>
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">Photos</p>
@@ -1171,7 +1203,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                             }}
                             className="aspect-square rounded-lg overflow-hidden border border-slate-200 hover:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400"
                           >
-                            <img src={photo} alt={`Check-in photo ${index + 1}`} className="w-full h-full object-cover" />
+                            <img src={photo} alt={`Check-in photo ${index + 1}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                           </button>
                         ))}
                       </div>
@@ -1192,7 +1224,7 @@ const CompletedMeetings: React.FC<CompletedMeetingsProps> = ({
                             }}
                             className="aspect-square rounded-lg overflow-hidden border border-slate-200 hover:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400"
                           >
-                            <img src={photo} alt={`Completion photo ${index + 1}`} className="w-full h-full object-cover" />
+                            <img src={photo} alt={`Completion photo ${index + 1}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                           </button>
                         ))}
                       </div>

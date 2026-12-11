@@ -101,7 +101,7 @@ export const MobileCacheButton: React.FC<MobileCacheButtonProps> = ({ className 
       <button
         onClick={handleClearCache}
         disabled={isLoading}
-        className={`fixed bottom-6 left-3 z-30 md:hidden app-icon-btn bg-slate-700/80 hover:bg-slate-800 text-white rounded-full p-2 shadow-md opacity-90 ${className}`}
+        className={`fixed bottom-3 right-3 z-30 md:hidden app-icon-btn bg-slate-700/80 hover:bg-slate-800 text-white rounded-full p-2 shadow-md opacity-90 ${className}`}
         title="Clear Cache & Reload"
         aria-label="Clear Cache"
       >

@@ -111,7 +111,7 @@ const GoogleMapsView: React.FC = () => {
     const loadMeetingData = async () => {
       try {
         console.log('📊 Loading meeting check-ins...');
-        const { data: checkInsRows } = await apiClient.get('/meetings/all');
+        const { data: checkInsRows } = await apiClient.get('/meetings/all', { params: { photos: 0 } });
         const meetingData: MapMarker[] = [];
         (Array.isArray(checkInsRows) ? checkInsRows : []).forEach((row: any) => {
           const lat = row.latitude ?? row.lat;

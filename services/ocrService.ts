@@ -71,31 +71,34 @@ const withTimeout = async <T>(
 };
 
 const downscaleForOcr = async (file: File, maxSide: number): Promise<Blob> => {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-      if (scale >= 0.98) {
-        bitmap.close();
-        return file;
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(2, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(2, Math.round(bitmap.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        bitmap.close();
-        return file;
-      }
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  try {
+    const { decodeScaledBitmap } = await import('../utils/meetingPhoto');
+    const bitmap = await decodeScaledBitmap(file, maxSide);
+    if (Math.max(bitmap.width, bitmap.height) >= maxSide * 0.98 && file.size < 900 * 1024) {
       bitmap.close();
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
-      return blob || file;
-    } catch {
       return file;
     }
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.72));
+    canvas.width = 0;
+    canvas.height = 0;
+    return blob || file;
+  } catch (error) {
+    if (file.size > 2 * 1024 * 1024) {
+      throw new Error('This photo is too large for this phone. Take the card again.');
+    }
+    if (error instanceof Error && /too large|cannot open/i.test(error.message)) throw error;
+    return file;
   }
-  return file;
 };
 
 export interface ExtractedLeadData {

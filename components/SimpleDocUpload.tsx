@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { canPreviewDocument, downloadStoredDocument } from '../utils/documentPreview';
 import apiClient from '../services/apiClient';
+import { prepareMeetingPhoto } from '../utils/meetingPhoto';
 
 interface SimpleDocUploadProps {
   leadId: string;
@@ -25,65 +26,21 @@ export const SimpleDocUpload: React.FC<SimpleDocUploadProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ src: string; name: string; type: string } | null>(null);
 
-  const compressImage = (file: File, maxWidth: number = 1200, quality: number = 0.7): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      if (!file.type.startsWith('image/')) {
-        // For non-image files, convert to base64 directly
+  const compressImage = (file: File): Promise<string> => {
+    if (!file.type.startsWith('image/')) {
+      return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);
         reader.onerror = () => reject(new Error('Failed to read file'));
         reader.readAsDataURL(file);
-        return;
-      }
-
-      const img = new Image();
-      const objectUrl = URL.createObjectURL(file);
-
-      img.onload = () => {
-        URL.revokeObjectURL(objectUrl); // Clean up memory
-        
-        // Calculate new dimensions
-        let { width, height } = img;
-        if (width > height) {
-          if (width > maxWidth) {
-            height = (height * maxWidth) / width;
-            width = maxWidth;
-          }
-        } else {
-          if (height > maxWidth) {
-            width = (width * maxWidth) / height;
-            height = maxWidth;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            reject(new Error('Canvas context not available'));
-            return;
-        }
-
-        // Draw and compress
-        ctx.drawImage(img, 0, 0, width, height);
-        
-        // 🟢 SAFE FIX: Wrap toDataURL in try/catch as it can fail on some browsers/images
-        try {
-            const compressedDataUrl = canvas.toDataURL(file.type, quality);
-            resolve(compressedDataUrl);
-        } catch (e) {
-            reject(new Error('Image compression failed'));
-        }
-      };
-
-      img.onerror = () => {
-          URL.revokeObjectURL(objectUrl);
-          reject(new Error('Failed to load image'));
-      };
-      
-      img.src = objectUrl;
+      });
+    }
+    return prepareMeetingPhoto(file, {
+      lowMemory: true,
+      maxEdge: 1200,
+      quality: 0.7,
+      maxPhotos: 1,
+      maxInputBytes: 5 * 1024 * 1024,
     });
   };
 

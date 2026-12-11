@@ -58,7 +58,7 @@ export const getAllAttendanceRecords = async (): Promise<AttendanceRecord[]> => 
 // --- GET ALL MEETING RECORDS ---
 export const getAllMeetingCheckInRecords = async (): Promise<MeetingCheckInRecord[]> => {
     try {
-        const response = await apiClient.get('/meetings/all');
+        const response = await apiClient.get('/meetings/all', { params: { photos: 0 } });
         return response.data || [];
     } catch (error) {
         console.error('Error getting meeting check-in records:', error);

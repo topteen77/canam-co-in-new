@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import apiClient from '../services/apiClient';
 import { formatTimeIST, formatDateIST, formatDateTimeIST } from '../utils/dateTime';
 import type { MeetingCheckInRecord } from '../types';
+import { meetingPhotoCount } from '../utils/meetingPhoto';
 
 interface MeetingPhotosAdminProps {
   isOpen: boolean;
@@ -34,7 +35,7 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
 
     const fetchRecords = async () => {
       try {
-        const res = await apiClient.get('/meetings/all');
+        const res = await apiClient.get('/meetings/all', { params: { photos: 0 } });
         if (cancelled) return;
         const list = Array.isArray(res?.data) ? res.data : [];
         const records = list.map((row: any) => ({
@@ -77,8 +78,8 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
       }
       
       // Photo filter
-      const hasCheckIn = Array.isArray(record.checkInPhotos) && record.checkInPhotos.length > 0;
-      const hasCompletion = Array.isArray(record.completionPhotos) && record.completionPhotos.length > 0;
+      const hasCheckIn = meetingPhotoCount(record, 'checkIn') > 0;
+      const hasCompletion = meetingPhotoCount(record, 'completion') > 0;
 
       if (filters.hasPhotos === 'checkin' && !hasCheckIn) return false;
       if (filters.hasPhotos === 'completion' && !hasCompletion) return false;
@@ -98,35 +99,16 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
     return Array.from(managers).sort();
   }, [meetingRecords]);
 
-  // Photos overview: stats and flat list of photo URLs for thumbnail grid (support string or { url } object)
   const photosOverview = useMemo(() => {
-    const toUrl = (p: unknown): string | null => {
-      if (typeof p === 'string' && p.trim()) return p.trim();
-      if (p && typeof p === 'object' && 'url' in (p as object) && typeof (p as { url: unknown }).url === 'string') return (p as { url: string }).url;
-      return null;
-    };
     let totalCheckIn = 0;
     let totalCompletion = 0;
-    const allUrls: { url: string; type: 'checkin' | 'completion'; meetingId: string }[] = [];
     filteredRecords.forEach(record => {
-      const checkIn = Array.isArray(record.checkInPhotos) ? record.checkInPhotos : [];
-      const completion = Array.isArray(record.completionPhotos) ? record.completionPhotos : [];
-      const rid = record?.id ?? record?.firebase_id ?? '';
-      checkIn.forEach(p => {
-        const u = toUrl(p);
-        if (u) { totalCheckIn++; allUrls.push({ url: u, type: 'checkin', meetingId: rid }); }
-      });
-      completion.forEach(p => {
-        const u = toUrl(p);
-        if (u) { totalCompletion++; allUrls.push({ url: u, type: 'completion', meetingId: rid }); }
-      });
+      totalCheckIn += meetingPhotoCount(record, 'checkIn');
+      totalCompletion += meetingPhotoCount(record, 'completion');
     });
-    const meetingsWithPhotos = filteredRecords.filter(r => {
-      const c = Array.isArray(r.checkInPhotos) && r.checkInPhotos.length > 0;
-      const d = Array.isArray(r.completionPhotos) && r.completionPhotos.length > 0;
-      return c || d;
-    }).length;
-    return { totalCheckIn, totalCompletion, meetingsWithPhotos, allUrls };
+    const meetingsWithPhotos = filteredRecords.filter(r => meetingPhotoCount(r) > 0).length;
+    const totalPhotos = totalCheckIn + totalCompletion;
+    return { totalCheckIn, totalCompletion, meetingsWithPhotos, totalPhotos };
   }, [filteredRecords]);
 
   const resetFilters = () => {
@@ -300,13 +282,23 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
   };
 
   const handleMeetingClick = async (record: MeetingCheckInRecord) => {
-    setSelectedMeeting(record);
+    let full = record;
+    const id = record.id || record.firebase_id;
+    if (record.photosLoaded === false && meetingPhotoCount(record) > 0 && id) {
+      try {
+        const res = await apiClient.get(`/meetings/${id}`);
+        full = { ...record, ...(res.data || {}), photosLoaded: true };
+      } catch (error) {
+        console.error('Could not load meeting photos:', error);
+      }
+    }
+    setSelectedMeeting(full);
     
     // If location has coordinates but no detailed address, try to get it
-    if (record.location && record.location.latitude && record.location.longitude) {
-      if (!record.location.address || record.location.address.includes('Google Maps API not configured')) {
+    if (full.location && full.location.latitude && full.location.longitude) {
+      if (!full.location.address || full.location.address.includes('Google Maps API not configured')) {
         try {
-          const detailedAddress = await getDetailedAddress(record.location.latitude, record.location.longitude);
+          const detailedAddress = await getDetailedAddress(full.location.latitude, full.location.longitude);
           // Update the record with detailed address (this would need to be saved to database in a real implementation)
           console.log('Detailed address found:', detailedAddress);
         } catch (error) {
@@ -348,7 +340,7 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
                 onClick={() => setMobileOverviewOpen(!mobileOverviewOpen)}
                 className="px-3 py-2 text-left text-sm font-medium text-slate-700 bg-slate-50 flex items-center justify-between"
               >
-                <span>📷 {photosOverview.meetingsWithPhotos} mtgs • {photosOverview.totalCheckIn} check-in • {photosOverview.totalCompletion} completion • {photosOverview.allUrls.length} total</span>
+                <span>📷 {photosOverview.meetingsWithPhotos} mtgs • {photosOverview.totalCheckIn} check-in • {photosOverview.totalCompletion} completion • {photosOverview.totalPhotos} total</span>
                 <span className="text-slate-400">{mobileOverviewOpen ? '▲' : '▼'}</span>
               </button>
               {mobileOverviewOpen && (
@@ -358,7 +350,7 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
                     <div className="text-xs text-slate-600">Meetings w/ photos</div>
                   </div>
                   <div className="bg-white rounded border border-slate-200 p-2">
-                    <div className="text-lg font-bold text-slate-800">{photosOverview.allUrls.length}</div>
+                    <div className="text-lg font-bold text-slate-800">{photosOverview.totalPhotos}</div>
                     <div className="text-xs text-slate-600">Total photos</div>
                   </div>
                 </div>
@@ -430,11 +422,11 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
                   <div className="text-sm text-slate-600">Completion photos</div>
                 </div>
                 <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-2xl font-bold text-slate-800">{photosOverview.allUrls.length}</div>
+                  <div className="text-2xl font-bold text-slate-800">{photosOverview.totalPhotos}</div>
                   <div className="text-sm text-slate-600">Total photos</div>
                 </div>
               </div>
-              {!loading && meetingRecords.length > 0 && photosOverview.allUrls.length === 0 && (
+              {!loading && meetingRecords.length > 0 && photosOverview.totalPhotos === 0 && (
                 <p className="text-sm text-slate-500">No photos in current filter. Try &quot;Has Photos&quot; or adjust date range.</p>
               )}
             </>
@@ -603,69 +595,11 @@ export const MeetingPhotosAdmin: React.FC<MeetingPhotosAdminProps> = ({
                     </div>
                   </div>
 
-                  {/* Check-in Photos */}
-                  {record.checkInPhotos && record.checkInPhotos.length > 0 && (
-                    <div className="mb-4">
-                      <h4 className="text-sm font-medium text-slate-700 mb-2">
-                        📸 Check-in Photos ({record.checkInPhotos.length})
-                      </h4>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-                        {record.checkInPhotos.map((photo, index) => {
-                          const url = photoToUrl(photo);
-                          if (!url) return null;
-                          return (
-                          <div key={index} className="relative group">
-                            <img
-                              src={url}
-                              alt={`Check-in photo ${index + 1}`}
-                              className="w-full h-24 object-cover rounded-lg border cursor-pointer hover:opacity-80 transition-opacity"
-                              onClick={(e) => { e.stopPropagation(); openPhotoPreview(url); }}
-                            />
-                            <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all rounded-lg flex items-center justify-center pointer-events-none">
-                              <svg className="w-6 h-6 text-white opacity-0 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7" />
-                              </svg>
-                            </div>
-                          </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Completion Photos */}
-                  {record.completionPhotos && record.completionPhotos.length > 0 && (
-                    <div>
-                      <h4 className="text-sm font-medium text-slate-700 mb-2">
-                        📸 Completion Photos ({record.completionPhotos.length})
-                      </h4>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-                        {record.completionPhotos.map((photo, index) => {
-                          const url = photoToUrl(photo);
-                          if (!url) return null;
-                          return (
-                          <div key={index} className="relative group">
-                            <img
-                              src={url}
-                              alt={`Completion photo ${index + 1}`}
-                              className="w-full h-24 object-cover rounded-lg border cursor-pointer hover:opacity-80 transition-opacity"
-                              onClick={(e) => { e.stopPropagation(); openPhotoPreview(url); }}
-                            />
-                            <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-all rounded-lg flex items-center justify-center pointer-events-none">
-                              <svg className="w-6 h-6 text-white opacity-0 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7" />
-                              </svg>
-                            </div>
-                          </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* No Photos Message */}
-                  {(!record.checkInPhotos || record.checkInPhotos.length === 0) && 
-                   (!record.completionPhotos || record.completionPhotos.length === 0) && (
+                  {meetingPhotoCount(record) > 0 ? (
+                    <p className="text-sm text-slate-600">
+                      📸 {meetingPhotoCount(record, 'checkIn')} check-in · {meetingPhotoCount(record, 'completion')} completion. Tap to open.
+                    </p>
+                  ) : (
                     <div className="text-center py-4 text-slate-500">
                       <div className="text-2xl mb-2">📷</div>
                       <p>No photos uploaded for this meeting</p>

@@ -342,7 +342,7 @@ const SimpleGoogleMaps: React.FC<SimpleGoogleMapsProps> = ({ isAdmin: propIsAdmi
       const [usersRes, attendanceRes, meetingRes] = await Promise.all([
         apiClient.get('/users'),
         apiClient.get('/attendance/all'),
-        apiClient.get('/meetings/all')
+        apiClient.get('/meetings/all', { params: { photos: 0 } })
       ]);
 
       const usersRows = Array.isArray(usersRes.data) ? usersRes.data : [];

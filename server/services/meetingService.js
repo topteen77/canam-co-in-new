@@ -51,6 +51,42 @@ function normalizeActiveStatus(row) {
   return 'active';
 }
 
+/** Count photos without parsing multi-megabyte data URLs into objects. */
+function countPhotoField(raw) {
+  if (raw == null || raw === '' || raw === '[]' || raw === 'null') return 0;
+  if (Array.isArray(raw)) return raw.filter(Boolean).length;
+  if (typeof raw !== 'string') return 0;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '[]') return 0;
+  if (trimmed.includes('data:image')) return trimmed.split('data:image').length - 1;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed.filter(Boolean).length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+const mapMeetingSummary = (row) => {
+  const checkInPhotoCount = countPhotoField(row.checkInPhotos ?? row.check_in_photos);
+  const completionPhotoCount = countPhotoField(row.completionPhotos ?? row.completion_photos);
+  const light = { ...row };
+  delete light.checkInPhotos;
+  delete light.check_in_photos;
+  delete light.completionPhotos;
+  delete light.completion_photos;
+  delete light.checkInPhotoMetadata;
+  delete light.check_in_photo_metadata;
+  delete light.completionPhotoMetadata;
+  delete light.completion_photo_metadata;
+  return {
+    ...mapMeetingRow({ ...light, checkInPhotos: [], completionPhotos: [] }),
+    checkInPhotoCount,
+    completionPhotoCount,
+    photosLoaded: false,
+  };
+};
+
 const mapMeetingRow = (row) => {
   const id = row.id ?? row.firebase_id;
   // Support both camelCase and snake_case column names from DB
@@ -75,16 +111,40 @@ const mapMeetingRow = (row) => {
   };
 };
 
-export const getAllMeetings = async () => {
+export const getAllMeetings = async (options = {}) => {
   try {
+    const includePhotos = options.includePhotos !== false;
     const table = await resolveTableNameOrFallback(['meetings', 'MeetingCheckInRecords'], 'meetings');
     const cols = await getColumns(table);
     const orderCol = cols.has('createdAt') ? 'createdAt' : (cols.has('created_at') ? 'created_at' : 'checkInTime');
     const [rows] = await db.query(`SELECT * FROM ${table} ORDER BY \`${orderCol}\` DESC`);
-    return (rows || []).map(mapMeetingRow);
+    return (rows || []).map(includePhotos ? mapMeetingRow : mapMeetingSummary);
   } catch (error) {
     console.error('❌ Service Error (getAllMeetings):', error.message);
     return [];
+  }
+};
+
+export const getMeetingById = async (id) => {
+  try {
+    const table = await resolveTableNameOrFallback(['meetings', 'MeetingCheckInRecords'], 'meetings');
+    const cols = await getColumns(table);
+    const clauses = [];
+    const params = [];
+    if (cols.has('id')) {
+      clauses.push('`id` = ?');
+      params.push(id);
+    }
+    if (cols.has('firebase_id')) {
+      clauses.push('`firebase_id` = ?');
+      params.push(id);
+    }
+    if (!clauses.length) return null;
+    const [rows] = await db.query(`SELECT * FROM ${table} WHERE ${clauses.join(' OR ')} LIMIT 1`, params);
+    return rows && rows[0] ? mapMeetingRow(rows[0]) : null;
+  } catch (error) {
+    console.error('❌ Service Error (getMeetingById):', error.message);
+    return null;
   }
 };
 

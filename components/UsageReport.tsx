@@ -229,7 +229,7 @@ export const UsageReport: React.FC<UsageReportProps> = ({ currentUser, isAdmin }
           }
         });
 
-        const { data: meetingRows } = await apiClient.get('/meetings/all').catch(() => ({ data: [] }));
+        const { data: meetingRows } = await apiClient.get('/meetings/all', { params: { photos: 0 } }).catch(() => ({ data: [] }));
         (Array.isArray(meetingRows) ? meetingRows : []).forEach((meeting: any) => {
           const username = meeting.username ?? meeting.user_name;
           if (username) {

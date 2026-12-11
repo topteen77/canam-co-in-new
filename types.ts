@@ -222,6 +222,9 @@ export interface MeetingCheckInRecord {
   // Enhanced photo upload fields
   checkInPhotos?: string[]; // URLs of photos uploaded during check-in
   completionPhotos?: string[]; // URLs of photos uploaded during completion
+  checkInPhotoCount?: number;
+  completionPhotoCount?: number;
+  photosLoaded?: boolean;
   checkInPhotoMetadata?: PhotoMetadata[]; // Metadata for check-in photos
   completionPhotoMetadata?: PhotoMetadata[]; // Metadata for completion photos
   photoUploadCount?: {

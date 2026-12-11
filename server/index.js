@@ -229,8 +229,9 @@ app.get('/api/meetings/all', async (req, res) => {
   try {
     console.log('📊 Fetching all meeting records...');
     let records;
+    const includePhotos = String(req.query.photos ?? '1') !== '0';
     if (meetingService.getAllMeetings) {
-      records = await meetingService.getAllMeetings();
+      records = await meetingService.getAllMeetings({ includePhotos });
     } else if (meetingService.getAllMeetingRecords) {
       records = await meetingService.getAllMeetingRecords();
     } else {
@@ -275,6 +276,16 @@ app.get('/api/admin/meeting-alerts', authenticateToken, requireAdmin, async (req
   try {
     const alerts = await meetingAlertsService.listMeetingAlerts();
     res.json(alerts);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/meetings/:id', async (req, res) => {
+  try {
+    const record = await meetingService.getMeetingById(req.params.id);
+    if (!record) return res.status(404).json({ error: 'Meeting not found' });
+    res.json(record);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

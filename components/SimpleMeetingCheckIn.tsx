@@ -199,7 +199,7 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
   const checkActiveMeeting = async () => {
     try {
       console.log('🔍 Checking for active meeting...');
-      const { data: rows } = await apiClient.get('/meetings/all');
+      const { data: rows } = await apiClient.get('/meetings/all', { params: { photos: 0 } });
       const list = Array.isArray(rows) ? rows : [];
       const active = list.find(
         (r: any) => meetingBelongsToUser(r, currentUser) && isActiveMeetingRecord(r)
@@ -307,7 +307,7 @@ export const SimpleMeetingCheckIn: React.FC<SimpleMeetingCheckInProps> = ({
 
     // Soft client guard: do not start a second active meeting
     try {
-      const { data: rows } = await apiClient.get('/meetings/all');
+      const { data: rows } = await apiClient.get('/meetings/all', { params: { photos: 0 } });
       const list = Array.isArray(rows) ? rows : [];
       const alreadyActive = list.find(
         (r: any) => meetingBelongsToUser(r, currentUser) && isActiveMeetingRecord(r)

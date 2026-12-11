@@ -86,37 +86,65 @@ function canvasToJpeg(source: CanvasImageSource, width: number, height: number, 
   });
 }
 
+export function meetingPhotoCount(
+  record: {
+    checkInPhotos?: unknown;
+    completionPhotos?: unknown;
+    checkInPhotoCount?: number;
+    completionPhotoCount?: number;
+  } | null | undefined,
+  which: 'checkIn' | 'completion' | 'all' = 'all'
+): number {
+  if (!record) return 0;
+  const one = (
+    field: 'checkInPhotos' | 'completionPhotos',
+    countField: 'checkInPhotoCount' | 'completionPhotoCount'
+  ) => {
+    const photos = record[field];
+    if (Array.isArray(photos) && photos.length > 0) return photos.length;
+    const count = Number(record[countField]);
+    if (Number.isFinite(count) && count > 0) return count;
+    return Array.isArray(photos) ? photos.length : 0;
+  };
+  const checkIn = one('checkInPhotos', 'checkInPhotoCount');
+  const completion = one('completionPhotos', 'completionPhotoCount');
+  if (which === 'checkIn') return checkIn;
+  if (which === 'completion') return completion;
+  return checkIn + completion;
+}
+
+/** Decode a photo already scaled down, so a 2GB phone never holds the full camera frame. */
+export async function decodeScaledBitmap(file: Blob, maxEdge: number): Promise<ImageBitmap> {
+  if (typeof createImageBitmap !== 'function') {
+    throw new Error('This phone cannot prepare photos. Try a smaller picture from the gallery.');
+  }
+  const size = await readImageSize(file);
+  const longEdge = size ? Math.max(size.width, size.height) : maxEdge;
+  const scale = Math.min(1, maxEdge / Math.max(longEdge, 1));
+  const targetWidth = size ? Math.max(1, Math.round(size.width * scale)) : maxEdge;
+  const targetHeight = size ? Math.max(1, Math.round(size.height * scale)) : maxEdge;
+  const resize = scale < 1
+    ? (size && size.width >= size.height
+      ? { resizeWidth: targetWidth, resizeQuality: 'low' as const }
+      : { resizeHeight: targetHeight, resizeQuality: 'low' as const })
+    : undefined;
+  try {
+    return resize ? await createImageBitmap(file, resize) : await createImageBitmap(file);
+  } catch (error) {
+    if (file.size > 2 * 1024 * 1024) {
+      throw new Error('This phone cannot open a photo this large. Take the picture again.');
+    }
+    return createImageBitmap(file);
+  }
+}
+
 /** Shrink a camera photo without decoding the full picture into memory. */
 export async function prepareMeetingPhoto(file: Blob, limits = meetingPhotoLimits()): Promise<string> {
   if (file.size > limits.maxInputBytes) {
     throw new Error(`This photo is too large for this phone. Use one under ${Math.round(limits.maxInputBytes / (1024 * 1024))}MB.`);
   }
 
-  const size = await readImageSize(file);
-  const longEdge = size ? Math.max(size.width, size.height) : limits.maxEdge;
-  const scale = Math.min(1, limits.maxEdge / Math.max(longEdge, 1));
-  const targetWidth = size ? Math.max(1, Math.round(size.width * scale)) : limits.maxEdge;
-  const targetHeight = size ? Math.max(1, Math.round(size.height * scale)) : limits.maxEdge;
-
-  if (typeof createImageBitmap !== 'function') {
-    throw new Error('This phone cannot prepare photos. Try a smaller picture from the gallery.');
-  }
-
-  const resize = scale < 1
-    ? (size && size.width >= size.height
-      ? { resizeWidth: targetWidth, resizeQuality: 'low' as const }
-      : { resizeHeight: targetHeight, resizeQuality: 'low' as const })
-    : undefined;
-
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = resize ? await createImageBitmap(file, resize) : await createImageBitmap(file);
-  } catch {
-    if (file.size > 2 * 1024 * 1024) {
-      throw new Error('This phone cannot open a photo this large. Take the picture again.');
-    }
-    bitmap = await createImageBitmap(file);
-  }
+  const bitmap = await decodeScaledBitmap(file, limits.maxEdge);
   try {
     let quality = limits.quality;
     let blob = await canvasToJpeg(bitmap, bitmap.width, bitmap.height, quality);

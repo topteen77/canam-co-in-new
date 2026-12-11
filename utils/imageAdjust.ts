@@ -59,14 +59,19 @@ export type LoadedImage = {
 
 export const loadAdjustImage = async (file: File): Promise<LoadedImage> => {
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+    const { decodeScaledBitmap, isLowMemoryDevice } = await import('./meetingPhoto');
+    const bitmap = await decodeScaledBitmap(file, isLowMemoryDevice() ? 1100 : 1400);
     return {
       source: bitmap,
       width: bitmap.width,
       height: bitmap.height,
       close: () => bitmap.close()
     };
-  } catch {
+  } catch (error) {
+    if (file.size > 2 * 1024 * 1024) {
+      throw new Error('This photo is too large for this phone. Take it again.');
+    }
+    if (error instanceof Error && /too large|cannot open|cannot prepare/i.test(error.message)) throw error;
     const url = URL.createObjectURL(file);
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();

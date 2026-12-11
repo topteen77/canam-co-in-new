@@ -102,7 +102,7 @@ export const MeetingCheckInModal: React.FC<MeetingCheckInModalProps> = ({
   const checkPhotoUploadLimits = async () => {
     try {
       const today = new Date().toISOString().split('T')[0];
-      const { data: rows } = await apiClient.get('/meetings/all');
+      const { data: rows } = await apiClient.get('/meetings/all', { params: { photos: 0 } });
       const list = Array.isArray(rows) ? rows : [];
       let checkInCount = 0;
       let completionCount = 0;
@@ -123,7 +123,7 @@ export const MeetingCheckInModal: React.FC<MeetingCheckInModalProps> = ({
 
   const checkActiveMeeting = async () => {
     try {
-      const { data: rows } = await apiClient.get('/meetings/all');
+      const { data: rows } = await apiClient.get('/meetings/all', { params: { photos: 0 } });
       const list = Array.isArray(rows) ? rows : [];
       const active = list
         .filter((r: any) => meetingBelongsToUser(r, currentUser) && isActiveMeetingRecord(r))

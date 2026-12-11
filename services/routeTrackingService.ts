@@ -69,7 +69,7 @@ export class RouteTrackingService {
       // Note: In production, you would add backend filters (?date=...) to optimize this
       const [attendanceRes, meetingsRes] = await Promise.all([
         apiClient.get('/attendance/all'),
-        apiClient.get('/meetings/all') // Using 'all' to avoid 404 on missing user endpoint
+        apiClient.get('/meetings/all', { params: { photos: 0 } }) // List only — photo files load when a meeting is opened
       ]);
 
       const allAttendance = attendanceRes.data || [];
@@ -101,7 +101,7 @@ export class RouteTrackingService {
       const [usersRes, attendanceRes, meetingsRes] = await Promise.all([
         apiClient.get('/users'),
         apiClient.get('/attendance/all'),
-        apiClient.get('/meetings/all')
+        apiClient.get('/meetings/all', { params: { photos: 0 } })
       ]);
 
       const users = usersRes.data || [];
