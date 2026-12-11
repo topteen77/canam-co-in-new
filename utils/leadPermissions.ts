@@ -109,6 +109,14 @@ export function isLeadAccountManager(
   return identityMatchesUser(lead.accountManager, userEmail, users);
 }
 
+/** Calling is limited to the lead's account manager, including for admins. */
+export function canCallLead(
+  lead: Pick<Lead, 'accountManager'> | null | undefined,
+  opts: { currentUser?: string | null; users?: UserLike[] }
+): boolean {
+  return isLeadAccountManager(lead, opts.currentUser, opts.users);
+}
+
 /** Admin can always edit/assign. Everyone else only if they are the current account manager. */
 export function canMutateLead(
   lead: Pick<Lead, 'accountManager'> | null | undefined,

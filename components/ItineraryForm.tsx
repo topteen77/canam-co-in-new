@@ -15,7 +15,7 @@ import { useShowCallIcon } from '../hooks/useShowCallIcon';
 import { EmailTemplateSelector } from './EmailTemplateSelector';
 import { createWhatsAppUrl } from '../utils/whatsappUtils';
 import { IcpScoringModal, clampIcpScore, emptyIcpCategoryScores, parseIcpScoreInput } from './IcpScoringModal';
-import { canMutateLead } from '../utils/leadPermissions';
+import { canCallLead, canMutateLead } from '../utils/leadPermissions';
 import { CONTACT_COUNTRY_OPTIONS, DEFAULT_CONTACT_COUNTRY, contactMatchesSelectedCountries } from '../utils/countriesAndCities';
 import { cityBelongsToSelectedStates, getCityOptionsForStates, getStateOptionsForCountries } from '../utils/locationSuggest';
 import { resolveLeadSource, partitionLeadsByOwnership, getLeadRelation, getLeadRelationBadge, LEAD_RELATION_HEADERS } from '../utils/leadVisibility';
@@ -211,7 +211,7 @@ const LeadCard: React.FC<{
   };
   const onboardingDateStr = formatOnboardingDate(lead.onboardingDate);
 
-  const canCallThisLead = canMutateLead(lead, { currentUser, isAdmin, users: availableUsers });
+  const canCallThisLead = canCallLead(lead, { currentUser, users: availableUsers });
   const relation = getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers });
   const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin, users: availableUsers });
   const contactName = (firstContact.name || '').trim();
@@ -931,7 +931,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                             const safeFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
                             const safeContacts = Array.isArray(lead.contacts) ? lead.contacts : [];
                             const firstContact = safeContacts[0] || {};
-                            const canCallThisLead = canMutateLead(lead, { currentUser, isAdmin, users: availableUsers });
+                            const canCallThisLead = canCallLead(lead, { currentUser, users: availableUsers });
 
                             const todayStr = new Date().toDateString();
                             const hasMeetingToday = safeFollowUps.some(f => f.type === 'Meeting' && new Date(f.date).toDateString() === todayStr);
@@ -1010,7 +1010,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                                                         <button
                                                           type="button"
                                                           disabled={!canCallThisLead}
-                                                          className={canCallThisLead ? 'text-slate-400 hover:text-indigo-600' : 'text-slate-300 cursor-not-allowed'}
+                                                          className={canCallThisLead ? 'text-slate-400 hover:text-indigo-600' : 'text-slate-300 opacity-40 grayscale cursor-not-allowed'}
                                                           onClick={(e) => {
                                                             e.stopPropagation();
                                                             if (!canCallThisLead) return;
