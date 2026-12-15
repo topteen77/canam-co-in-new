@@ -6,7 +6,7 @@ import { useShowCallIcon } from '../hooks/useShowCallIcon';
 import { EmailTemplateSelector } from './EmailTemplateSelector';
 import { createWhatsAppUrl } from '../utils/whatsappUtils';
 import { IcpScoringModal, clampIcpScore, emptyIcpCategoryScores } from './IcpScoringModal';
-import { canCallLead, canMutateLead } from '../utils/leadPermissions';
+import { canCallLead, canMutateLead, isOtherTeamMemberLead } from '../utils/leadPermissions';
 import { LEAD_FOCUS, type LeadFocusField, fieldFocusToken } from '../utils/leadFocus';
 import { compareFollowUpsNewestFirst } from '../utils/dateTime';
 import { partitionLeadsByOwnership, getLeadRelation, getLeadRelationBadge, LEAD_RELATION_HEADERS } from '../utils/leadVisibility';
@@ -826,13 +826,13 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                             </button>
                             <div className="flex items-center gap-1">
                               {firstContact.phone && showCallIcon && (
-                              <span title={canCallLead(lead, { currentUser, users: availableUsers }) ? `Call ${firstContact.phone}` : 'Not your lead'} className="inline-flex">
+                              <span title={canCallLead(lead, { currentUser, isAdmin, users: availableUsers }) ? `Call ${firstContact.phone}` : 'Not your lead'} className="inline-flex">
                               <button
                                 type="button"
-                                disabled={!canCallLead(lead, { currentUser, users: availableUsers })}
+                                disabled={!canCallLead(lead, { currentUser, isAdmin, users: availableUsers })}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if (!canCallLead(lead, { currentUser, users: availableUsers })) return;
+                                  if (!canCallLead(lead, { currentUser, isAdmin, users: availableUsers })) return;
                                     if (currentUser) {
                                       trackCallAction(
                                         currentUser,
@@ -851,9 +851,10 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                       contactName: firstContact.name,
                                       contacts: lead.contacts,
                                       userEmail: currentUser,
+                                      otherTeamLead: isOtherTeamMemberLead(lead, { currentUser, isAdmin, users: availableUsers }),
                                     });
                                 }}
-                                className={`p-1 rounded ${canCallLead(lead, { currentUser, users: availableUsers }) ? 'text-green-600 hover:text-green-800 hover:bg-green-100' : 'opacity-35 grayscale cursor-not-allowed'}`}
+                                className={`p-1 rounded ${canCallLead(lead, { currentUser, isAdmin, users: availableUsers }) ? 'text-green-600 hover:text-green-800 hover:bg-green-100' : 'opacity-35 grayscale cursor-not-allowed'}`}
                               >
                                 📞
                               </button>
@@ -1339,13 +1340,13 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                 <div className="text-base font-semibold text-blue-800 mb-3">⚡ Quick Actions</div>
                 <div className="space-y-2">
                   {firstContact.phone && showCallIcon && (
-                    <span title={canCallLead(lead, { currentUser, users: availableUsers }) ? 'Call Now' : 'Not your lead'} className="block">
+                    <span title={canCallLead(lead, { currentUser, isAdmin, users: availableUsers }) ? 'Call Now' : 'Not your lead'} className="block">
                     <button
                       type="button"
-                      disabled={!canCallLead(lead, { currentUser, users: availableUsers })}
+                      disabled={!canCallLead(lead, { currentUser, isAdmin, users: availableUsers })}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!canCallLead(lead, { currentUser, users: availableUsers })) return;
+                        if (!canCallLead(lead, { currentUser, isAdmin, users: availableUsers })) return;
                                   if (currentUser) {
                                     trackCallAction(
                                       currentUser,
@@ -1364,9 +1365,10 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                       contactName: firstContact.name,
                                       contacts: lead.contacts,
                                       userEmail: currentUser,
+                                      otherTeamLead: isOtherTeamMemberLead(lead, { currentUser, isAdmin, users: availableUsers }),
                                     });
                       }}
-                      className={`w-full flex items-center justify-center gap-3 px-4 py-3 rounded-xl text-base font-semibold transition-colors shadow-sm ${canCallLead(lead, { currentUser, users: availableUsers }) ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}
+                      className={`w-full flex items-center justify-center gap-3 px-4 py-3 rounded-xl text-base font-semibold transition-colors shadow-sm ${canCallLead(lead, { currentUser, isAdmin, users: availableUsers }) ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}
                     >
                       <span className="text-xl">📞</span>
                       <span>Call Now</span>
@@ -1484,7 +1486,7 @@ Iapply.io`;
       {showContactPopup && selectedLeadContacts && (() => {
         // 🟢 SAFE FIX: Pre-calculate safe lists for Contact Popup
         const safeContacts = Array.isArray(selectedLeadContacts.contacts) ? selectedLeadContacts.contacts : [];
-        const canCallThisLead = canCallLead(selectedLeadContacts, { currentUser, users: availableUsers });
+        const canCallThisLead = canCallLead(selectedLeadContacts, { currentUser, isAdmin, users: availableUsers });
         return (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -1547,7 +1549,9 @@ Iapply.io`;
                                     leadId: selectedLeadContacts?.id,
                                     leadName: selectedLeadContacts?.agencyName,
                                     contactName: contact.name,
+                                    contacts: selectedLeadContacts?.contacts,
                                     userEmail: currentUser,
+                                    otherTeamLead: isOtherTeamMemberLead(selectedLeadContacts, { currentUser, isAdmin, users: availableUsers }),
                                   });
                               }}
                               className={`px-3 py-1 text-xs rounded ${canCallThisLead ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}
@@ -1638,7 +1642,9 @@ Iapply.io`;
                                     leadId: selectedLeadContacts?.id,
                                     leadName: selectedLeadContacts?.agencyName,
                                     contactName: contact.name,
+                                    contacts: selectedLeadContacts?.contacts,
                                     userEmail: currentUser,
+                                    otherTeamLead: isOtherTeamMemberLead(selectedLeadContacts, { currentUser, isAdmin, users: availableUsers }),
                                   });
                               }}
                               className={`px-3 py-1 text-xs rounded ${canCallThisLead ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}

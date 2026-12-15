@@ -109,12 +109,24 @@ export function isLeadAccountManager(
   return identityMatchesUser(lead.accountManager, userEmail, users);
 }
 
-/** Calling is limited to the lead's account manager, including for admins. */
+/** Account managers can call their own leads. Admin and SuperAdmin can call any lead. */
 export function canCallLead(
   lead: Pick<Lead, 'accountManager'> | null | undefined,
-  opts: { currentUser?: string | null; users?: UserLike[] }
+  opts: { currentUser?: string | null; isAdmin?: boolean; users?: UserLike[] }
 ): boolean {
+  if (opts.isAdmin) return true;
   return isLeadAccountManager(lead, opts.currentUser, opts.users);
+}
+
+/** Admin is about to call a lead owned by someone else. */
+export function isOtherTeamMemberLead(
+  lead: Pick<Lead, 'accountManager'> | null | undefined,
+  opts: { currentUser?: string | null; isAdmin?: boolean; users?: UserLike[] }
+): boolean {
+  if (!opts.isAdmin || !lead) return false;
+  const owner = String(lead.accountManager || '').trim();
+  if (!owner) return false;
+  return !isLeadAccountManager(lead, opts.currentUser, opts.users);
 }
 
 /** Admin can always edit/assign. Everyone else only if they are the current account manager. */

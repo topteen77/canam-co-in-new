@@ -16,7 +16,7 @@ import { canMutateLead, identityMatchesUser, resolveAccountManagerEmail } from '
 import { leadFocusLabel, type LeadFocusField } from '../utils/leadFocus';
 import apiClient from '../services/apiClient';
 import { callStatusLabel } from '../utils/callStatusLabel';
-import { compareFollowUpsNewestFirst } from '../utils/dateTime';
+import { compareFollowUpsNewestFirst, followUpEditRemainingMs, formatFollowUpEditCountdown } from '../utils/dateTime';
 import { CallRecordingPlay } from './CallRecordingPlay';
 import { IcpScoringModal, TRAINING_SCORE_ROWS, clampIcpScore, emptyTrainingCategoryScores } from './IcpScoringModal';
 import { getLeadOwnerHistory, type LeadOwnerHistoryRow } from '../services/leadsService';
@@ -237,6 +237,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
   const [isEditing, setIsEditing] = useState(true);
   const [editData, setEditData] = useState<Partial<Lead>>({});
   const [editingFollowUpId, setEditingFollowUpId] = useState<string | null>(null);
+  const [editClock, setEditClock] = useState(() => Date.now());
   const [editFollowUpData, setEditFollowUpData] = useState<Partial<FollowUp>>({});
   
   // Follow-up Pagination
@@ -451,6 +452,20 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setEditClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!editingFollowUpId) return;
+    const current = (Array.isArray(lead?.followUps) ? lead.followUps : []).find((item) => item.id === editingFollowUpId);
+    if (followUpEditRemainingMs(current?.createdAt, editClock) <= 0) {
+      setEditingFollowUpId(null);
+      setEditFollowUpData({});
+    }
+  }, [editClock, editingFollowUpId, lead]);
+
   // Reset page when lead changes; only AM / admin open in edit mode
   useEffect(() => {
     setFollowUpPage(1);
@@ -488,6 +503,13 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
 
   const handleSaveEditedFollowUp = async () => {
     if (!canEdit || !editingFollowUpId || !onUpdateFollowUp) return;
+    const savedAt = editFollowUpData.createdAt || lead?.followUps?.find((item) => item.id === editingFollowUpId)?.createdAt;
+    if (followUpEditRemainingMs(savedAt) <= 0) {
+      setEditingFollowUpId(null);
+      setEditFollowUpData({});
+      alert('The 2-minute edit window for this follow-up has ended.');
+      return;
+    }
     
     try {
       await onUpdateFollowUp(lead.id, editingFollowUpId, editFollowUpData);
@@ -1673,6 +1695,8 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                     .map((followUp, index) => {
                   const isHighlighted = highlightFollowUpId && followUp.id === highlightFollowUpId;
                   const isEditingThis = editingFollowUpId === followUp.id;
+                  const editRemainingMs = followUpEditRemainingMs(followUp.createdAt, editClock);
+                  const canEditThisFollowUp = canEdit && editRemainingMs > 0;
                   return (
                     <div
                       key={followUp.id || index}
@@ -1832,8 +1856,8 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                             </>
                           )}
                         </div>
-                        {canEdit && !isEditingThis && (
-                          <div className="flex gap-2 ml-4">
+                        {canEditThisFollowUp && !isEditingThis && (
+                          <div className="flex flex-col items-end gap-1 ml-4">
                             <button
                               onClick={() => {
                                 setEditingFollowUpId(followUp.id);
@@ -1843,9 +1867,9 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                                 });
                               }}
                               className="px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100 border border-indigo-200"
-                              title="Edit follow-up"
+                              title="Edit is available for 2 minutes after this follow-up is saved"
                             >
-                              ✏️ Edit
+                              ✏️ Edit {formatFollowUpEditCountdown(editRemainingMs)}
                             </button>
                           </div>
                         )}

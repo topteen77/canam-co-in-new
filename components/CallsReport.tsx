@@ -1,11 +1,51 @@
 import React, { useState, useEffect } from 'react';
 import type { CallLog, Lead } from '../types';
 import apiClient from '../services/apiClient';
-import { callStatusLabel } from '../utils/callStatusLabel';
+import { resolveCallStatus } from '../utils/callStatusLabel';
 import { CallRecordingPlay } from './CallRecordingPlay';
 import { RecordingStorage } from './RecordingStorage';
 import { CallLogCleanup } from './CallLogCleanup';
 import { UserFilterOptions } from './UserFilterOptions';
+
+function phoneDigits(value?: string | null): string {
+  return String(value || '').replace(/\D/g, '');
+}
+
+function samePhone(a?: string | null, b?: string | null): boolean {
+  const left = phoneDigits(a);
+  const right = phoneDigits(b);
+  if (left.length < 8 || right.length < 8) return false;
+  return left === right || left.endsWith(right.slice(-10)) || right.endsWith(left.slice(-10));
+}
+
+function contactDesignation(contact?: { designation?: string; pocDesignation?: string; role?: string } | null): string {
+  const explicit = String(contact?.pocDesignation || contact?.designation || '').trim();
+  if (explicit) return explicit;
+  const role = String(contact?.role || '').trim();
+  if (!role || /^(contact|poc|primary|alternate|n\/a|na|-)$/i.test(role)) return '';
+  return role;
+}
+
+function callContactFacts(call: { leadId?: string | null; leadName?: string; contactName?: string; phoneNumber?: string }, leads: Lead[]) {
+  const lead = leads.find((item) =>
+    (call.leadId && String(item.id) === String(call.leadId))
+    || (call.leadName && String(item.agencyName || '').trim().toLowerCase() === String(call.leadName).trim().toLowerCase())
+  );
+  const contacts = Array.isArray(lead?.contacts) ? lead.contacts : [];
+  for (const contact of contacts) {
+    if (samePhone(contact.phone, call.phoneNumber)) {
+      return { designation: contactDesignation(contact), phoneRole: 'Primary' };
+    }
+    const alternate = contact.alternateMobile || (contact as { alternatePhone?: string }).alternatePhone;
+    if (samePhone(alternate, call.phoneNumber)) {
+      return { designation: contactDesignation(contact), phoneRole: 'Alternate' };
+    }
+  }
+  const named = contacts.find((contact) =>
+    call.contactName && String(contact.name || '').trim().toLowerCase() === String(call.contactName).trim().toLowerCase()
+  );
+  return { designation: contactDesignation(named), phoneRole: '' };
+}
 
 interface CallsReportProps {
   currentUser: string;
@@ -114,8 +154,8 @@ export const CallsReport: React.FC<CallsReportProps> = ({
        if (callDate > toDate) return false;
     }
     
-    // Filter by outcome
-    if (filterOutcome !== 'all' && call.outcome !== filterOutcome) return false;
+    // Filter by the status shown in the table, including Kommuno text stored in notes.
+    if (filterOutcome !== 'all' && resolveCallStatus(call.outcome, call.notes).key !== filterOutcome) return false;
     
     return true;
   });
@@ -127,7 +167,7 @@ export const CallsReport: React.FC<CallsReportProps> = ({
     nonLeadCalls: filteredCalls.filter(c => c.callType === 'non-lead').length,
     // 🟢 SAFE FIX: Duration is guaranteed number from loadData
     totalDuration: filteredCalls.reduce((sum, c) => sum + c.duration, 0),
-    answeredCalls: filteredCalls.filter(c => c.outcome === 'answered').length,
+    answeredCalls: filteredCalls.filter(c => resolveCallStatus(c.outcome, c.notes).key === 'answered').length,
     avgDuration: filteredCalls.length > 0 
       ? filteredCalls.reduce((sum, c) => sum + c.duration, 0) / filteredCalls.length 
       : 0
@@ -167,33 +207,33 @@ export const CallsReport: React.FC<CallsReportProps> = ({
     }
   };
 
-  const statusLabel = (outcome: string) => callStatusLabel(outcome);
-
-  const getOutcomeIcon = (outcome: string) => {
-    switch (outcome) {
+  const getOutcomeIcon = (key: string) => {
+    switch (key) {
       case 'answered': return '✅';
-      case 'no-answer': return '📵';
+      case 'not-connected': return '📵';
       case 'no-ring': return '🚫';
       case 'agent-no-answer': return '👤';
       case 'customer-no-answer': return '📵';
       case 'busy': return '🔴';
       case 'voicemail': return '📧';
+      case 'cancelled': return '🚫';
       case 'failed': return '⚠️';
-      default: return '❓';
+      default: return '📵';
     }
   };
 
-  const getOutcomeColor = (outcome: string) => {
-    switch (outcome) {
+  const getOutcomeColor = (key: string) => {
+    switch (key) {
       case 'answered': return 'bg-green-100 text-green-800 border-green-300';
-      case 'no-answer': return 'bg-orange-100 text-orange-800 border-orange-300';
+      case 'not-connected': return 'bg-orange-100 text-orange-800 border-orange-300';
       case 'no-ring': return 'bg-rose-100 text-rose-800 border-rose-300';
       case 'agent-no-answer': return 'bg-amber-100 text-amber-900 border-amber-300';
       case 'customer-no-answer': return 'bg-orange-100 text-orange-800 border-orange-300';
       case 'busy': return 'bg-red-100 text-red-800 border-red-300';
       case 'voicemail': return 'bg-blue-100 text-blue-800 border-blue-300';
+      case 'cancelled': return 'bg-slate-100 text-slate-700 border-slate-300';
       case 'failed': return 'bg-red-100 text-red-800 border-red-300';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300';
+      default: return 'bg-orange-100 text-orange-800 border-orange-300';
     }
   };
 
@@ -250,7 +290,7 @@ export const CallsReport: React.FC<CallsReportProps> = ({
         </div>
         
         <div className="bg-gradient-to-br from-indigo-500 to-indigo-600 text-white p-4 rounded-lg shadow-lg">
-          <div className="text-sm font-semibold opacity-90">Answered</div>
+          <div className="text-sm font-semibold opacity-90">Connected</div>
           <div className="text-3xl font-bold mt-1">{stats.answeredCalls}</div>
         </div>
         
@@ -336,15 +376,14 @@ export const CallsReport: React.FC<CallsReportProps> = ({
               className="w-full px-3 py-2 border-2 border-slate-300 rounded-lg focus:border-indigo-500"
             >
               <option value="all">All statuses</option>
-              <option value="answered">Answered</option>
+              <option value="answered">Connected</option>
+              <option value="not-connected">Not connected</option>
               <option value="agent-no-answer">Agent did not pick up</option>
               <option value="customer-no-answer">Customer did not pick up</option>
-              <option value="no-ring">No ringing</option>
-              <option value="no-answer">Not answered</option>
               <option value="busy">Busy</option>
               <option value="voicemail">Voicemail</option>
               <option value="failed">Call failed</option>
-              <option value="other">Other</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
         </div>
@@ -402,13 +441,19 @@ export const CallsReport: React.FC<CallsReportProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredCalls.map(call => (
+                filteredCalls.map(call => {
+                  const status = resolveCallStatus(call.outcome, call.notes);
+                  const contactFacts = callContactFacts(call, leads);
+                  return (
                   <tr key={call.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 text-sm text-slate-900">
                       {formatDateTime(call.timestamp)}
                     </td>
                     <td className="px-4 py-3 text-sm font-mono font-semibold text-indigo-600">
-                      {call.phoneNumber}
+                      <div>{call.phoneNumber}</div>
+                      {contactFacts.phoneRole && (
+                        <div className="mt-0.5 font-sans text-xs font-medium text-slate-500">{contactFacts.phoneRole}</div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-sm">
                       <div className="flex flex-col gap-1">
@@ -428,18 +473,22 @@ export const CallsReport: React.FC<CallsReportProps> = ({
                     </td>
                     <td className="px-4 py-3 text-sm text-slate-900">
                       {call.leadName && <div className="font-semibold">{call.leadName}</div>}
-                      {call.contactName && <div className="text-slate-600">{call.contactName}</div>}
-                      {!call.leadName && !call.contactName && <span className="text-slate-400 italic">N/A</span>}
+                      {(call.contactName || contactFacts.designation) && (
+                        <div className="text-slate-600">
+                          {[call.contactName, contactFacts.designation].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                      {!call.leadName && !call.contactName && !contactFacts.designation && <span className="text-slate-400 italic">N/A</span>}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-slate-900">
                       {formatDuration(call.duration)}
                     </td>
                     <td className="px-4 py-3 text-sm">
-                      {call.outcome === 'no-ring' && kommunoStatus && !kommunoStatus.apiOk ? (
+                      {status.key === 'no-ring' && kommunoStatus && !kommunoStatus.apiOk ? (
                         <span className="px-2 py-1 rounded-full text-xs font-semibold border bg-amber-100 text-amber-950 border-amber-300" title={kommunoStatus.testLog || 'API error'}>API error</span>
-                      ) : statusLabel(call.outcome || '') ? (
-                        <span className={`px-2 py-1 rounded-full text-xs font-semibold border ${getOutcomeColor(call.outcome || 'other')}`}>
-                          {getOutcomeIcon(call.outcome || 'other')} {statusLabel(call.outcome || '')}
+                      ) : status.label ? (
+                        <span className={`px-2 py-1 rounded-full text-xs font-semibold border ${getOutcomeColor(status.key)}`}>
+                          {getOutcomeIcon(status.key)} {status.label}
                         </span>
                       ) : null}
                     </td>
@@ -457,7 +506,8 @@ export const CallsReport: React.FC<CallsReportProps> = ({
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

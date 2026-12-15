@@ -91,6 +91,24 @@ function followUpSortTime(followUp: { createdAt?: string | null; date?: string |
   return Number.isNaN(scheduled) ? 0 : scheduled;
 }
 
+/** A follow-up can be edited only during the 2 minutes after it is saved. */
+export const FOLLOW_UP_EDIT_WINDOW_MS = 2 * 60 * 1000;
+
+export function followUpEditRemainingMs(createdAt?: string | null, now = Date.now()): number {
+  const created = parseToDate(createdAt).getTime();
+  if (Number.isNaN(created)) return 0;
+  const elapsed = now - created;
+  if (elapsed < 0) return FOLLOW_UP_EDIT_WINDOW_MS;
+  return Math.max(0, FOLLOW_UP_EDIT_WINDOW_MS - elapsed);
+}
+
+export function formatFollowUpEditCountdown(remainingMs: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
 /** Newest follow-up first. Uses created time, then the scheduled time when created time is missing. */
 export function compareFollowUpsNewestFirst(
   a: { createdAt?: string | null; date?: string | null },

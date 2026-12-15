@@ -754,7 +754,11 @@ function callReason(event, previous = {}) {
   if ((isMiss(customer) && isYes(agent)) || namesSide(named, 'customer')) return 'customer-no-answer';
   if (text.includes('busy')) return 'busy';
   if (text.includes('voice mail') || text.includes('voicemail')) return 'voicemail';
+  if (/\bcancel/.test(text)) return 'cancelled';
   if (/\bfail|\berror\b/.test(text)) return 'failed';
+  if (/not\s?patch|unpatch/.test(text)) return 'not-patched';
+  if (/abandon/.test(text)) return 'abandoned';
+  if (/not\s?connect/.test(text)) return 'not-connected';
   const patched = /\b(patched|answered|connected|completed)\b/.test(text) && !/not\s?patch|unpatch|not\s?answer/.test(text);
   if (patched) return 'answered';
   return '';
@@ -774,14 +778,18 @@ async function writeCompletedCallLog(row, event) {
   const direction = event.direction || row.direction || 'CALL';
   const reason = event.callReason || callReason(event, row);
   const reasonLabel = {
-    answered: 'Answered',
+    answered: 'Connected',
     'no-ring': 'No ringing',
     'agent-no-answer': 'Agent did not pick up',
     'customer-no-answer': 'Customer did not pick up',
     busy: 'Busy',
     voicemail: 'Voicemail',
     failed: 'Call failed',
-    'no-answer': 'Not answered',
+    'no-answer': 'Not connected — not answered',
+    'not-connected': 'Not connected',
+    'not-patched': 'Not connected — not patched',
+    abandoned: 'Not connected — abandoned',
+    cancelled: 'Not connected — cancelled',
   }[reason] || '';
   const notes = [
     `Kommuno ${direction}`,

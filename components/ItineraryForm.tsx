@@ -15,7 +15,7 @@ import { useShowCallIcon } from '../hooks/useShowCallIcon';
 import { EmailTemplateSelector } from './EmailTemplateSelector';
 import { createWhatsAppUrl } from '../utils/whatsappUtils';
 import { IcpScoringModal, clampIcpScore, emptyIcpCategoryScores, parseIcpScoreInput } from './IcpScoringModal';
-import { canCallLead, canMutateLead } from '../utils/leadPermissions';
+import { canCallLead, canMutateLead, isOtherTeamMemberLead } from '../utils/leadPermissions';
 import { CONTACT_COUNTRY_OPTIONS, DEFAULT_CONTACT_COUNTRY, contactMatchesSelectedCountries } from '../utils/countriesAndCities';
 import { cityBelongsToSelectedStates, getCityOptionsForStates, getStateOptionsForCountries } from '../utils/locationSuggest';
 import { resolveLeadSource, partitionLeadsByOwnership, getLeadRelation, getLeadRelationBadge, LEAD_RELATION_HEADERS } from '../utils/leadVisibility';
@@ -211,7 +211,7 @@ const LeadCard: React.FC<{
   };
   const onboardingDateStr = formatOnboardingDate(lead.onboardingDate);
 
-  const canCallThisLead = canCallLead(lead, { currentUser, users: availableUsers });
+  const canCallThisLead = canCallLead(lead, { currentUser, isAdmin, users: availableUsers });
   const relation = getLeadRelation(lead, { currentUser, isAdmin, users: availableUsers });
   const relationBadge = getLeadRelationBadge(lead, { currentUser, isAdmin, users: availableUsers });
   const contactName = (firstContact.name || '').trim();
@@ -432,6 +432,7 @@ const LeadCard: React.FC<{
                 contactName: firstContact.name,
                 contacts: lead.contacts,
                 userEmail: currentUser,
+                otherTeamLead: isOtherTeamMemberLead(lead, { currentUser, isAdmin, users: availableUsers }),
               });
             }}
             className={`lead-card-cta w-full min-w-0 flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg ${canCallThisLead ? 'text-white bg-emerald-600 hover:bg-emerald-700' : 'text-slate-500 bg-slate-200 cursor-not-allowed'}`}
@@ -931,7 +932,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                             const safeFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
                             const safeContacts = Array.isArray(lead.contacts) ? lead.contacts : [];
                             const firstContact = safeContacts[0] || {};
-                            const canCallThisLead = canCallLead(lead, { currentUser, users: availableUsers });
+                            const canCallThisLead = canCallLead(lead, { currentUser, isAdmin, users: availableUsers });
 
                             const todayStr = new Date().toDateString();
                             const hasMeetingToday = safeFollowUps.some(f => f.type === 'Meeting' && new Date(f.date).toDateString() === todayStr);
@@ -1014,7 +1015,7 @@ const ListView: React.FC<Pick<LeadsDashboardProps, 'leads' | 'onSelectLead' | 'o
                                                           onClick={(e) => {
                                                             e.stopPropagation();
                                                             if (!canCallThisLead) return;
-                                                            void placeCrmCall({ phone: firstContact.phone || '', leadId: lead.id, leadName: lead.agencyName, contactName: firstContact.name, contacts: lead.contacts, userEmail: currentUser });
+                                                            void placeCrmCall({ phone: firstContact.phone || '', leadId: lead.id, leadName: lead.agencyName, contactName: firstContact.name, contacts: lead.contacts, userEmail: currentUser, otherTeamLead: isOtherTeamMemberLead(lead, { currentUser, isAdmin, users: availableUsers }) });
                                                           }}
                                                         >
                                                           <PhoneIcon className="h-4 w-4" />

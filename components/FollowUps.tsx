@@ -12,6 +12,7 @@ import { isInactiveUser } from '../utils/userSelect';
 import { followUpBelongsToUser } from '../utils/userDataScope';
 import { parseMeetingNotesMeta } from './MeetingLeadFacts';
 import { MultiSelect } from './MultiSelect';
+import { followUpEditRemainingMs, formatFollowUpEditCountdown } from '../utils/dateTime';
 
 const AGENT_TIER_OPTIONS = AGENT_CATEGORIES.map((tier) => ({
   value: tier,
@@ -120,6 +121,12 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
   // Sort by filter
   const [sortBy, setSortBy] = useState<'date' | 'type' | 'status' | 'agency' | 'assignedTo' | 'lastUpdated' | 'agentTier'>('lastUpdated');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  const [editClock, setEditClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setEditClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Edit modal state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -643,6 +650,10 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
 
   // Handle edit follow-up click
   const handleEditFollowUp = (followUp: FollowUp & { leadId: string; agencyName: string; leadStatus: string }) => {
+    if (followUpEditRemainingMs(followUp.createdAt) <= 0) {
+      alert('The 2-minute edit window for this follow-up has ended.');
+      return;
+    }
     try {
       console.log('🔧 Opening edit modal for follow-up:', followUp);
       const followUpDate = new Date(followUp.date);
@@ -1468,6 +1479,7 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                             >
                               History
                             </button>
+                            {followUpEditRemainingMs(followUp.createdAt, editClock) > 0 && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1475,10 +1487,11 @@ const FollowUpsInner: React.FC<FollowUpsProps> = ({
                                 handleEditFollowUp(followUp);
                               }}
                               className="fu-btn-ghost"
-                              title="Edit follow-up"
+                              title="Edit is available for 2 minutes after this follow-up is saved"
                             >
-                              Edit
+                              Edit {formatFollowUpEditCountdown(followUpEditRemainingMs(followUp.createdAt, editClock))}
                             </button>
+                            )}
                             {onUpdateLead && (
                               <button
                                 type="button"
