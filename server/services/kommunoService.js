@@ -785,11 +785,11 @@ async function writeCompletedCallLog(row, event) {
     busy: 'Busy',
     voicemail: 'Voicemail',
     failed: 'Call failed',
-    'no-answer': 'Not connected — not answered',
+    'no-answer': 'Not answered',
     'not-connected': 'Not connected',
     'not-patched': 'Not patched',
-    abandoned: 'Not connected — abandoned',
-    cancelled: 'Not connected — cancelled',
+    abandoned: 'Abandoned',
+    cancelled: 'Cancelled',
   }[reason] || '';
   const notes = [
     `Kommuno ${direction}`,

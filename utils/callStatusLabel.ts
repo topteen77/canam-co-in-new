@@ -41,9 +41,10 @@ function kommunoReasonToken(notes?: string | null): string {
 
 function notConnected(why: string): { key: CallStatusKey; label: string } {
   const reason = why.trim();
+  if (!reason) return { key: 'not-connected', label: STATUS_LABEL['not-connected'] };
   return {
     key: 'not-connected',
-    label: reason ? `Not connected — ${reason}` : STATUS_LABEL['not-connected'],
+    label: reason.charAt(0).toUpperCase() + reason.slice(1),
   };
 }
 
