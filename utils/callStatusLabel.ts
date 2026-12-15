@@ -73,7 +73,10 @@ export function resolveCallStatus(outcome?: string | null, notes?: string | null
   if (code === 'no-ring' || token === 'noring' || /no ring|not ringing/.test(text)) {
     return { key: 'no-ring', label: STATUS_LABEL['no-ring'] };
   }
-  if (token === 'notpatched' || /not\s?patch|unpatch/.test(text)) return notConnected('not patched');
+  // Short label — "Not connected — not patched" wraps in the report badge.
+  if (token === 'notpatched' || /not\s?patch|unpatch/.test(text)) {
+    return { key: 'not-connected', label: 'Not patched' };
+  }
   if (token === 'abandoned' || /abandon/.test(text)) return notConnected('abandoned');
   if (token === 'notanswered' || token === 'noanswer' || /not\s?answer|no\s?answer/.test(text)) return notConnected('not answered');
   if (code === 'not-connected' || code === 'no-answer' || code === 'other' || !code) return notConnected('');

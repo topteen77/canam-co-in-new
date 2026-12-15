@@ -787,7 +787,7 @@ async function writeCompletedCallLog(row, event) {
     failed: 'Call failed',
     'no-answer': 'Not connected — not answered',
     'not-connected': 'Not connected',
-    'not-patched': 'Not connected — not patched',
+    'not-patched': 'Not patched',
     abandoned: 'Not connected — abandoned',
     cancelled: 'Not connected — cancelled',
   }[reason] || '';

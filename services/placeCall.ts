@@ -11,6 +11,7 @@ export type CallContactLike = {
   designation?: string;
   role?: string;
   pocDesignation?: string;
+  city?: string;
 };
 
 type PhoneChoice = {
@@ -18,6 +19,7 @@ type PhoneChoice = {
   contactName: string;
   label: string;
   designation: string;
+  city: string;
 };
 
 function contactDesignation(contact?: CallContactLike | null): string {
@@ -36,20 +38,26 @@ function splitPhoneCandidates(raw?: string | null): string[] {
     .filter((part) => /\d{5,}/.test(part));
 }
 
+function contactCity(contact?: CallContactLike | null): string {
+  return String(contact?.city || '').trim();
+}
+
 function collectPhoneChoices(input: {
   phone?: string;
   contactName?: string;
   contacts?: CallContactLike[];
+  city?: string;
 }): PhoneChoice[] {
   const seen = new Set<string>();
   const choices: PhoneChoice[] = [];
+  const fallbackCity = String(input.city || '').trim();
 
-  const add = (rawPhone: string | undefined, contactName: string, label: string, designation: string) => {
+  const add = (rawPhone: string | undefined, contactName: string, label: string, designation: string, city: string) => {
     for (const num of splitPhoneCandidates(rawPhone)) {
       const key = num.replace(/\D/g, '') || num.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      choices.push({ phone: num, contactName, label, designation });
+      choices.push({ phone: num, contactName, label, designation, city: city || fallbackCity });
     }
   };
 
@@ -57,12 +65,13 @@ function collectPhoneChoices(input: {
     for (const c of input.contacts) {
       const name = String(c?.name || c?.pocName || '').trim();
       const designation = contactDesignation(c);
-      add(c?.phone, name, 'Primary', designation);
-      add(c?.alternateMobile || c?.alternatePhone, name, 'Alternate', designation);
+      const city = contactCity(c);
+      add(c?.phone, name, 'Primary', designation, city);
+      add(c?.alternateMobile || c?.alternatePhone, name, 'Alternate', designation, city);
     }
   }
 
-  add(input.phone, String(input.contactName || '').trim(), 'Primary', '');
+  add(input.phone, String(input.contactName || '').trim(), 'Primary', '', fallbackCity);
   return choices;
 }
 
@@ -95,14 +104,25 @@ function pickPhoneNumberDialog(choices: PhoneChoice[], leadName?: string, otherT
       'background:#fff;border-radius:14px;width:100%;max-width:400px;box-shadow:0 20px 50px rgba(15,23,42,0.28);overflow:hidden;font-family:inherit;';
 
     const agency = String(leadName || '').trim();
+    const cities = [...new Set(choices.map((choice) => choice.city).filter(Boolean))];
+    const headerCity = cities.length === 1 ? cities[0] : '';
     const itemsHtml = choices
       .map((choice, idx) => {
-        const sub = [choice.contactName, choice.designation || choice.label].filter(Boolean).join(' · ');
+        const name = String(choice.contactName || '').trim();
+        const designation = String(choice.designation || '').trim();
+        const rowCity = headerCity ? '' : String(choice.city || '').trim();
+        const phoneRole = String(choice.label || '').trim();
+        const isPrimary = /^primary$/i.test(phoneRole);
+        const roleColor = isPrimary ? '#16a34a' : '#ca8a04';
         return `
           <button type="button" data-pick="${idx}" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border:1px solid #e2e8f0;background:#fff;border-radius:10px;cursor:pointer;transition:background .15s,border-color .15s;">
             <div style="min-width:0;flex:1;">
-              <div style="font-size:14px;font-weight:600;color:#0f172a;word-break:break-all;">${escapeHtml(choice.phone)}</div>
-              ${sub ? `<div style="font-size:12px;color:#64748b;margin-top:1px;">${escapeHtml(sub)}</div>` : ''}
+              <div style="font-size:14px;font-weight:600;color:#0f172a;word-break:break-all;">
+                ${escapeHtml(choice.phone)}${phoneRole ? `<span style="font-size:12px;font-weight:700;color:${roleColor};margin-left:8px;">${escapeHtml(phoneRole)}</span>` : ''}
+              </div>
+              ${name ? `<div style="font-size:12px;color:#334155;margin-top:2px;line-height:1.35;">${escapeHtml(name)}</div>` : ''}
+              ${designation ? `<div style="font-size:12px;color:#64748b;margin-top:1px;line-height:1.35;">${escapeHtml(designation)}</div>` : ''}
+              ${rowCity ? `<div style="font-size:11px;color:#64748b;margin-top:1px;">${escapeHtml(rowCity)}</div>` : ''}
             </div>
             <span style="padding:5px 10px;border-radius:8px;background:#16a34a;color:#fff;font-size:12px;font-weight:600;flex-shrink:0;">Call</span>
           </button>
@@ -110,13 +130,17 @@ function pickPhoneNumberDialog(choices: PhoneChoice[], leadName?: string, otherT
       })
       .join('');
 
+    const headerFacts = [agency, headerCity].filter(Boolean);
     dialog.innerHTML = `
       <div style="padding:16px 18px 12px;border-bottom:1px solid #f1f5f9;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
         <div style="min-width:0;">
           <div style="font-size:15px;font-weight:700;color:#0f172a;">Select contact to call</div>
           <div style="font-size:12px;color:#64748b;margin-top:2px;">Select a contact number to start calling</div>
         </div>
-        ${agency ? `<div style="font-size:13px;font-weight:700;color:#1e293b;text-align:right;max-width:46%;line-height:1.35;">${escapeHtml(agency)}</div>` : ''}
+        ${headerFacts.length ? `<div style="text-align:right;max-width:48%;line-height:1.35;">
+          ${agency ? `<div style="font-size:13px;font-weight:700;color:#1e293b;">${escapeHtml(agency)}</div>` : ''}
+          ${headerCity ? `<div style="font-size:12px;font-weight:600;color:#475569;margin-top:2px;">${escapeHtml(headerCity)}</div>` : ''}
+        </div>` : ''}
       </div>
       ${otherTeamLead ? `<div style="padding-top:12px;">${otherTeamNoticeHtml()}</div>` : ''}
       <div style="padding:14px 18px;display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow-y:auto;">
@@ -166,6 +190,7 @@ function openActiveCallPopup(opts: {
   who: string;
   phone: string;
   agencyName?: string;
+  city?: string;
   designation?: string;
   otherTeamLead?: boolean;
   onStop: () => void;
@@ -181,12 +206,14 @@ function openActiveCallPopup(opts: {
     'background:#fff;border-radius:14px;width:100%;max-width:360px;box-shadow:0 20px 50px rgba(15,23,42,0.28);overflow:hidden;font-family:inherit;text-align:center;';
 
   const agency = String(opts.agencyName || '').trim();
+  const city = String(opts.city || '').trim();
   const designation = String(opts.designation || '').trim();
   const showWho = opts.who && opts.who !== agency;
   dialog.innerHTML = `
     <div style="padding:22px 20px 16px;">
       <div style="width:48px;height:48px;margin:0 auto 12px;border-radius:999px;background:#dcfce7;color:#15803d;display:flex;align-items:center;justify-content:center;font-size:22px;">📞</div>
       ${agency ? `<div style="font-size:13px;font-weight:700;color:#1e293b;">${escapeHtml(agency)}</div>` : ''}
+      ${city ? `<div style="font-size:12px;font-weight:600;color:#475569;margin-top:2px;">${escapeHtml(city)}</div>` : ''}
       ${showWho ? `<div style="font-size:16px;font-weight:700;color:#0f172a;margin-top:2px;">${escapeHtml(opts.who)}</div>` : ''}
       ${designation ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${escapeHtml(designation)}</div>` : ''}
       <div style="font-size:13px;color:#475569;margin-top:2px;">${escapeHtml(opts.phone)}</div>
@@ -240,6 +267,7 @@ export async function placeCrmCall(input: {
   leadName?: string;
   contactName?: string;
   contacts?: CallContactLike[];
+  city?: string;
   userEmail?: string | null;
   otherTeamLead?: boolean;
 }) {
@@ -262,6 +290,7 @@ export async function placeCrmCall(input: {
     who,
     phone,
     agencyName: input.leadName,
+    city: picked.city,
     designation: picked.designation,
     otherTeamLead: Boolean(input.otherTeamLead),
     onStop: () => {
