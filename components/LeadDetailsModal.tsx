@@ -16,6 +16,7 @@ import { canMutateLead, identityMatchesUser, resolveAccountManagerEmail } from '
 import { leadFocusLabel, type LeadFocusField } from '../utils/leadFocus';
 import apiClient from '../services/apiClient';
 import { callStatusLabel } from '../utils/callStatusLabel';
+import { compareFollowUpsNewestFirst } from '../utils/dateTime';
 import { CallRecordingPlay } from './CallRecordingPlay';
 import { IcpScoringModal, TRAINING_SCORE_ROWS, clampIcpScore, emptyTrainingCategoryScores } from './IcpScoringModal';
 import { getLeadOwnerHistory, type LeadOwnerHistoryRow } from '../services/leadsService';
@@ -468,7 +469,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
 
   // 🟢 SAFE FIX: Robust Array checks for lead data
   const leadTags = Array.isArray(lead.tags) ? lead.tags : [];
-  const leadFollowUps = Array.isArray(lead.followUps) ? lead.followUps : [];
+  const leadFollowUps = (Array.isArray(lead.followUps) ? [...lead.followUps] : []).sort(compareFollowUpsNewestFirst);
   // Ensure country interest is always an array
   const displayCountryInterest = Array.isArray(lead.countryInterest) ? lead.countryInterest : ['Canada'];
 

@@ -83,3 +83,18 @@ export function parseToDate(value: string | number | Date | undefined | null): D
   const d = new Date(s);
   return isNaN(d.getTime()) ? new Date(NaN) : d;
 }
+
+function followUpSortTime(followUp: { createdAt?: string | null; date?: string | null }): number {
+  const created = parseToDate(followUp.createdAt).getTime();
+  if (!Number.isNaN(created)) return created;
+  const scheduled = parseToDate(followUp.date).getTime();
+  return Number.isNaN(scheduled) ? 0 : scheduled;
+}
+
+/** Newest follow-up first. Uses created time, then the scheduled time when created time is missing. */
+export function compareFollowUpsNewestFirst(
+  a: { createdAt?: string | null; date?: string | null },
+  b: { createdAt?: string | null; date?: string | null }
+): number {
+  return followUpSortTime(b) - followUpSortTime(a);
+}

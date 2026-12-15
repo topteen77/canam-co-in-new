@@ -8,6 +8,7 @@ import { createWhatsAppUrl } from '../utils/whatsappUtils';
 import { IcpScoringModal, clampIcpScore, emptyIcpCategoryScores } from './IcpScoringModal';
 import { canCallLead, canMutateLead } from '../utils/leadPermissions';
 import { LEAD_FOCUS, type LeadFocusField, fieldFocusToken } from '../utils/leadFocus';
+import { compareFollowUpsNewestFirst } from '../utils/dateTime';
 import { partitionLeadsByOwnership, getLeadRelation, getLeadRelationBadge, LEAD_RELATION_HEADERS } from '../utils/leadVisibility';
 
 interface CompactLeadListProps {
@@ -1049,7 +1050,7 @@ export const CompactLeadList: React.FC<CompactLeadListProps> = ({
                                   {safeFollowUps.length} follow-up{safeFollowUps.length !== 1 ? 's' : ''}
                                 </div>
                                 {/* 🟢 SAFE FIX: Use slice on safe array */}
-                                {safeFollowUps.slice(0, 2).map((followUp, index) => {
+                                {[...safeFollowUps].sort(compareFollowUpsNewestFirst).slice(0, 2).map((followUp, index) => {
                                   const date = new Date(followUp.date);
                                   const missed = isMissedFollowUp(followUp);
                                   return (
