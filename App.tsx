@@ -34,7 +34,7 @@ import {
   formatSlotClashMessage,
   isManagementMeetingType,
 } from './utils/managementMeetingClash';
-import { isTeamCalendarLead, TEAM_CALENDAR_NAME, TEAM_CALENDAR_TAG, teamMemberEmails } from './utils/teamCalendar';
+import { isTeamCalendarLead, teamMemberEmails } from './utils/teamCalendar';
 import type { FollowUp, Lead, AttendanceRecord, MeetingCheckInRecord } from './types';
 import { LEAD_STATUSES, AGENT_CATEGORIES, LEAD_SOURCES, COUNTRY_OPTIONS } from './types';
 
@@ -590,32 +590,6 @@ const App: React.FC = () => {
       await handleUpdateLead(leadId, { followUps });
   }, [findLeadById, currentUser, isAdmin, availableUsers, handleUpdateLead]);
 
-  const ensureTeamCalendarLeadId = useCallback(async () => {
-      const existing = leads.find((lead) => isTeamCalendarLead(lead));
-      if (existing?.id) return String(existing.id);
-      const created = await addLead({
-        agencyName: TEAM_CALENDAR_NAME,
-        status: 'New',
-        agentCategory: 'Beginner',
-        tags: [TEAM_CALENDAR_TAG],
-        contacts: [],
-        followUps: [],
-        remarks: `Internal calendar for team meetings. Hidden from Partner Leads. ${TEAM_CALENDAR_TAG}`,
-        createdBy: currentUser || 'System',
-        leadSource: 'Other',
-      });
-      const rawId = String(created?.id || created?.firebase_id || '').trim();
-      const loaded = rawId ? await getLeadById(rawId) : null;
-      const leadId = String(loaded?.id || rawId).trim();
-      if (!leadId) throw new Error('Could not create the team calendar.');
-      if (loaded) {
-        setLeads((prev) => (
-          prev.some((row) => sameLeadId(row.id, loaded.id)) ? prev : [...prev, loaded]
-        ));
-      }
-      return leadId;
-  }, [leads, currentUser]);
-
   const handleAddMeeting = useCallback(async (leadId: string, meetingDetails: {
     date: string;
     notes?: string;
@@ -631,8 +605,11 @@ const App: React.FC = () => {
   }) => {
       const plannedType = String(meetingDetails.meetingType || '').trim();
       const teamMeeting = isManagementMeetingType(plannedType);
-      const lead = teamMeeting ? null : findLeadById(leadId);
-      if (!teamMeeting && !lead) return false;
+      const lead = findLeadById(leadId);
+      if (!lead) {
+        if (teamMeeting) alert('Please select an agency / agent for Meeting with management.');
+        return false;
+      }
       const durationNote = meetingDetails.durationMinutes ? `Duration: ${meetingDetails.durationMinutes} min.` : '';
       const link = String(meetingDetails.meetingLink || '').trim();
       const place = String(meetingDetails.placeOfMeeting || '').trim();
@@ -657,14 +634,12 @@ const App: React.FC = () => {
           alert(formatSlotClashMessage(clash, utilGetUserDisplayName(clash.personEmail || clash.scheduledBy, availableUsers)));
           return false;
         }
-        const calendarId = await ensureTeamCalendarLeadId();
         const audienceLine = audience === 'all'
           ? 'For: All team members'
           : `For: ${members.map((email) => utilGetUserDisplayName(email, availableUsers)).join(', ')}`;
-        const followUp = {
-          id: Date.now().toString(),
-          type: 'Meeting' as const,
-          status: 'Planned' as const,
+        await handleAddFollowUp(leadId, {
+          type: 'Meeting',
+          status: 'Planned',
           date: meetingDetails.date,
           notes: [durationNote, audienceLine, meetingDetails.notes || ''].filter(Boolean).join('\n'),
           meetingLink: link || undefined,
@@ -675,16 +650,7 @@ const App: React.FC = () => {
           createdBy: booker || undefined,
           assignedTo: booker || undefined,
           createdAt: new Date().toISOString(),
-        };
-        await appendFollowUp(calendarId, followUp);
-        const updated = await getLeadById(calendarId);
-        if (updated) {
-          setLeads((prev) => (
-            prev.some((row) => sameLeadId(row.id, updated.id))
-              ? prev.map((row) => (sameLeadId(row.id, updated.id) ? updated : row))
-              : [...prev, updated]
-          ));
-        }
+        });
         return true;
       }
       const scheduledBy = booker || String(lead?.accountManager || '').trim();
@@ -719,7 +685,7 @@ const App: React.FC = () => {
           createdAt: new Date().toISOString(),
       });
       return true;
-  }, [findLeadById, handleAddFollowUp, currentUser, leads, availableUsers, ensureTeamCalendarLeadId]);
+  }, [findLeadById, handleAddFollowUp, currentUser, leads, availableUsers]);
 
   const handleBulkAddLeads = useCallback(async (newLeads: Array<Partial<Lead>>) => {
     const allResults: Array<{ index: number; agencyName: string; success: boolean; error?: string; isDuplicate?: boolean }> = [];

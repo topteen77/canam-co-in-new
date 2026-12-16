@@ -306,6 +306,14 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
       alert('Please select Meeting type.');
       return;
     }
+    if (!selectedLeadId) {
+      alert('Please select an agency / agent.');
+      return;
+    }
+    if (!scheduledBy.trim()) {
+      alert('Please select the Account Manager (Scheduled by).');
+      return;
+    }
     if (isTeamMeeting) {
       if (!String(currentUser || '').trim()) {
         alert('Sign in before scheduling a team meeting.');
@@ -315,15 +323,6 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
         alert(teamAudience === 'selected'
           ? 'Select at least one team member.'
           : 'No active team members are available to invite.');
-        return;
-      }
-    } else {
-      if (!selectedLeadId) {
-        alert('Please select an agency.');
-        return;
-      }
-      if (!scheduledBy.trim()) {
-        alert('Please select the Account Manager (Scheduled by).');
         return;
       }
     }
@@ -341,8 +340,8 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
     }
     const createdAt = new Date().toISOString();
     try {
-      const booker = isTeamMeeting ? String(currentUser || '').trim() : scheduledBy.trim();
-      const saved = await onSchedule(isTeamMeeting ? '' : selectedLeadId, {
+      const booker = scheduledBy.trim() || String(currentUser || '').trim();
+      const saved = await onSchedule(selectedLeadId, {
         date: new Date(date).toISOString(),
         notes,
         durationMinutes,
@@ -364,7 +363,11 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
     }
   };
 
-  const scheduleDisabled = justScheduled || Boolean(slotClashMessage) || (isTeamMeeting && teamAudience === 'selected' && selectedMembers.length === 0);
+  const scheduleDisabled = justScheduled
+    || Boolean(slotClashMessage)
+    || !selectedLeadId
+    || !scheduledBy.trim()
+    || (isTeamMeeting && teamAudience === 'selected' && selectedMembers.length === 0);
 
   return (
     <Modal
@@ -421,64 +424,10 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
           ) : null}
         </div>
 
-        {isTeamMeeting ? (
-          <div className="meeting-field">
-            <span className="block">
-              Who should attend <span className="text-rose-500 normal-case tracking-normal">*</span>
-            </span>
-            <div className="mt-2 space-y-2">
-              <label className="team-choice">
-                <input
-                  type="radio"
-                  name="team-audience"
-                  checked={teamAudience === 'all'}
-                  onChange={() => setTeamAudience('all')}
-                />
-                <span>All team members ({teamOptions.length})</span>
-              </label>
-              <label className="team-choice">
-                <input
-                  type="radio"
-                  name="team-audience"
-                  checked={teamAudience === 'selected'}
-                  onChange={() => setTeamAudience('selected')}
-                />
-                <span>Selected team members</span>
-              </label>
-            </div>
-            {teamAudience === 'selected' ? (
-              <div className="team-member-list mt-2">
-                {teamOptions.length === 0 ? (
-                  <p className="px-3 py-2 text-sm text-slate-500 normal-case tracking-normal font-normal">No active team members found.</p>
-                ) : teamOptions.map((user) => {
-                  const email = String(user.email || '').trim();
-                  const checked = selectedMembers.some((item) => item.toLowerCase() === email.toLowerCase());
-                  return (
-                    <label key={email} className="team-choice px-3 py-2 border-b border-slate-100 last:border-b-0 hover:bg-slate-50">
-                      <input
-                        type="checkbox"
-                        className="mt-1"
-                        checked={checked}
-                        onChange={() => toggleMember(email)}
-                      />
-                      <span className="min-w-0 flex-1 break-words">
-                        {user.name || getUserDisplayName(email, safeUsers)}
-                        {user.role ? ` — ${user.role}` : ''} ({email})
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            ) : null}
-            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
-              Booked by {currentUser ? formatUserWithEmail(currentUser, safeUsers) : 'you'}.
-            </p>
-          </div>
-        ) : (
         <div className="space-y-4">
         <div className="meeting-field">
           <label htmlFor="lead-search">
-            Agency / Partner <span className="text-rose-500 normal-case tracking-normal">*</span>
+            Agency / Agent <span className="text-rose-500 normal-case tracking-normal">*</span>
           </label>
           <div className="relative overflow-visible">
             <div className="relative">
@@ -547,13 +496,13 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
               </ul>
             )}
           </div>
-          {!isTeamMeeting ? (
-            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
-              {managementView
+          <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+            {isTeamMeeting
+              ? 'Required for Meeting with management. Pick the agency this meeting is about.'
+              : managementView
                 ? 'Your agencies are listed first, then others.'
                 : 'Only agencies where you are the Account Manager.'}
-            </p>
-          ) : null}
+          </p>
         </div>
 
         <div className="meeting-field">
@@ -597,8 +546,62 @@ export const PlanMeetingModal: React.FC<PlanMeetingModalProps> = ({
             </p>
           ) : null}
         </div>
+
+        {isTeamMeeting ? (
+          <div className="meeting-field">
+            <span className="block">
+              Who should attend <span className="text-rose-500 normal-case tracking-normal">*</span>
+            </span>
+            <div className="mt-2 space-y-2">
+              <label className="team-choice">
+                <input
+                  type="radio"
+                  name="team-audience"
+                  checked={teamAudience === 'all'}
+                  onChange={() => setTeamAudience('all')}
+                />
+                <span>All team members ({teamOptions.length})</span>
+              </label>
+              <label className="team-choice">
+                <input
+                  type="radio"
+                  name="team-audience"
+                  checked={teamAudience === 'selected'}
+                  onChange={() => setTeamAudience('selected')}
+                />
+                <span>Selected team members</span>
+              </label>
+            </div>
+            {teamAudience === 'selected' ? (
+              <div className="team-member-list mt-2">
+                {teamOptions.length === 0 ? (
+                  <p className="px-3 py-2 text-sm text-slate-500 normal-case tracking-normal font-normal">No active team members found.</p>
+                ) : teamOptions.map((user) => {
+                  const email = String(user.email || '').trim();
+                  const checked = selectedMembers.some((item) => item.toLowerCase() === email.toLowerCase());
+                  return (
+                    <label key={email} className="team-choice px-3 py-2 border-b border-slate-100 last:border-b-0 hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={checked}
+                        onChange={() => toggleMember(email)}
+                      />
+                      <span className="min-w-0 flex-1 break-words">
+                        {user.name || getUserDisplayName(email, safeUsers)}
+                        {user.role ? ` — ${user.role}` : ''} ({email})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
+            <p className="mt-1 text-xs text-slate-500 normal-case tracking-normal font-normal">
+              Booked by {currentUser ? formatUserWithEmail(currentUser, safeUsers) : 'you'}.
+            </p>
+          </div>
+        ) : null}
         </div>
-        )}
 
         <div className="meeting-field">
           <label htmlFor="meeting-date">Date & Time</label>

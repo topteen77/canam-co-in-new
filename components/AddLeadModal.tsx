@@ -101,7 +101,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
     countryInterest: ['Canada'] as string[],
     leadSource: 'Website' as Lead['leadSource'],
     tags: [] as string[],
-    accountManager: '',
+    accountManager: currentUser || '',
     salesPerson: '',
     onboardingDate: '',
     potentialStudentsCount: '',
@@ -170,6 +170,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
     const phoneValid = PHONE_RE.test(phone);
 
     if (!formData.agencyName.trim()) errors.agencyName = 'Agency name is required.';
+    if (!formData.accountManager.trim()) errors.accountManager = 'Account manager is required.';
 
     if (!phone) {
       errors.phone = 'Enter a 10-digit primary mobile number.';
@@ -376,7 +377,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         countryInterest: formData.countryInterest,
         leadSource: formData.leadSource,
         tags: formData.tags || [],
-        accountManager: formData.accountManager.trim() || undefined,
+        accountManager: formData.accountManager.trim(),
         salesPerson: formData.salesPerson.trim() || undefined,
         remarks: formData.remarks.trim() || undefined,
         lostReason: isLostLeadStatus(formData.status) ? formData.lostReason.trim() || undefined : undefined,
@@ -935,16 +936,18 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         {/* Account Manager, Sales Person, Lead Created By */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">
-            <label className="block text-sm font-bold text-slate-800 mb-1">👤 Account Manager</label>
+            <label className="block text-sm font-bold text-slate-800 mb-1">👤 Account Manager <span className="text-red-600">*</span></label>
             <select
               value={formData.accountManager}
               onChange={(e) => handleInputChange('accountManager', e.target.value)}
-              className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
+              required
+              className={`block w-full px-3 py-2 text-sm border-2 rounded-lg bg-white min-h-[44px] ${formErrors.accountManager ? 'border-red-500' : 'border-slate-300'}`}
             >
-              <option value="">Select (Optional)</option>
+              <option value="">Select account manager</option>
               {currentUser && <option value={currentUser}>Me ({getUserDisplayName(currentUser, availableUsers)}) ({currentUser})</option>}
               {availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role} ({u.email})</option>)}
             </select>
+            <FieldMessage message={formErrors.accountManager} />
           </div>
           <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">
             <label className="block text-sm font-bold text-slate-800 mb-1">💼 Sales Person</label>
