@@ -4,7 +4,6 @@ import { LEAD_STATUSES, FOLLOW_UP_TYPES, COUNTRY_OPTIONS } from '../types';
 import { CountryFlag } from './CountryFlag';
 import { Modal } from './Modal';
 import { ContactEditModal } from './ContactEditModal';
-import { SimpleDocUpload } from './SimpleDocUpload';
 import { SimpleDocViewer } from './SimpleDocViewer';
 import { getDocumentsByType } from '../services/documentService';
 import { canPreviewDocument, downloadStoredDocument } from '../utils/documentPreview';
@@ -1248,7 +1247,7 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                   ))}
 
                   <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1">👥 Potential Students Count (One Month)</label>
+                    <label className="block text-sm font-bold text-slate-800 mb-1">👥 Potential Students Count (per month)</label>
                     {isEditing ? (
                       <input
                         type="number"
@@ -1384,153 +1383,6 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
               </div>
             </div>
 
-{/* Agency Documents & MOU */}
-            <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
-              <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center gap-2">
-                📄 Agency Documents & MOU
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Company Registration */}
-                <div>
-                  {isEditing ? (
-                    <SimpleDocUpload
-                      leadId={effectiveLeadId()}
-                      documentType="companyRegistration"
-                      documentLabel="Company Registration Proof"
-                      currentDocument={documents.companyRegistration}
-                      onUploadComplete={(doc) => handleDocumentUpload('companyRegistration', doc)}
-                      currentUser={currentUser}
-                    />
-                  ) : (
-                    <div className="space-y-2">
-                      <label className="block text-sm font-bold text-slate-700">Company Registration Proof</label>
-                      {loadingDocuments ? (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          Loading documents...
-                        </div>
-                      ) : documents.companyRegistration ? (
-                        <div className="flex items-center justify-between gap-2 p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
-                          <div className="flex items-center gap-2">
-                            <span className="text-green-700">📄</span>
-                            <span className="text-green-800 font-medium truncate">{documents.companyRegistration.fileName}</span>
-                          </div>
-                          {renderDocumentActions(documents.companyRegistration, 'Company Registration Proof')}
-                        </div>
-                      ) : (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          No document uploaded
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* PAN Card */}
-                <div>
-                  {isEditing ? (
-                    <SimpleDocUpload
-                      leadId={effectiveLeadId()}
-                      documentType="panCard"
-                      documentLabel="PAN CARD"
-                      currentDocument={documents.panCard}
-                      onUploadComplete={(doc) => handleDocumentUpload('panCard', doc)}
-                      currentUser={currentUser}
-                    />
-                  ) : (
-                    <div className="space-y-2">
-                      <label className="block text-sm font-bold text-slate-700">PAN CARD</label>
-                      {loadingDocuments ? (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          Loading documents...
-                        </div>
-                      ) : documents.panCard ? (
-                        <div className="flex items-center justify-between gap-2 p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
-                          <div className="flex items-center gap-2">
-                            <span className="text-green-700">📄</span>
-                            <span className="text-green-800 font-medium truncate">{documents.panCard.fileName}</span>
-                          </div>
-                          {renderDocumentActions(documents.panCard, 'PAN CARD')}
-                        </div>
-                      ) : (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          No document uploaded
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* GST Number */}
-                <div>
-                  {isEditing ? (
-                    <SimpleDocUpload
-                      leadId={effectiveLeadId()}
-                      documentType="gstNumber"
-                      documentLabel="GST NUMBER"
-                      currentDocument={documents.gstNumber}
-                      onUploadComplete={(doc) => handleDocumentUpload('gstNumber', doc)}
-                      currentUser={currentUser}
-                    />
-                  ) : (
-                    <div className="space-y-2">
-                      <label className="block text-sm font-bold text-slate-700">GST NUMBER</label>
-                      {loadingDocuments ? (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          Loading documents...
-                        </div>
-                      ) : documents.gstNumber ? (
-                        <div className="flex items-center justify-between gap-2 p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
-                          <div className="flex items-center gap-2">
-                            <span className="text-green-700">📄</span>
-                            <span className="text-green-800 font-medium truncate">{documents.gstNumber.fileName}</span>
-                          </div>
-                          {renderDocumentActions(documents.gstNumber, 'GST NUMBER')}
-                        </div>
-                      ) : (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          No document uploaded
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* MOU */}
-                <div>
-                  {isEditing ? (
-                    <SimpleDocUpload
-                      leadId={effectiveLeadId()}
-                      documentType="mou"
-                      documentLabel="MOU"
-                      currentDocument={documents.mou}
-                      onUploadComplete={(doc) => handleDocumentUpload('mou', doc)}
-                      currentUser={currentUser}
-                    />
-                  ) : (
-                    <div className="space-y-2">
-                      <label className="block text-sm font-bold text-slate-700">MOU</label>
-                      {loadingDocuments ? (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          Loading documents...
-                        </div>
-                      ) : documents.mou ? (
-                        <div className="flex items-center justify-between gap-2 p-3 bg-green-50 border border-green-200 rounded-lg text-sm">
-                          <div className="flex items-center gap-2">
-                            <span className="text-green-700">📄</span>
-                            <span className="text-green-800 font-medium truncate">{documents.mou.fileName}</span>
-                          </div>
-                          {renderDocumentActions(documents.mou, 'MOU')}
-                        </div>
-                      ) : (
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-500 italic">
-                          No document uploaded
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
             </div>
           </div>
 {/* Save Button */}

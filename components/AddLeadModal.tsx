@@ -4,7 +4,6 @@ import { ImageUploadOCR } from './ImageUploadOCR';
 import { SuggestInput } from './SuggestInput';
 import { ExtractAssignProvider, DroppableField, InputWithClear, LabelWithOcr, OcrInputRow, StickyExtractTool } from './ExtractAssign';
 import { MultiSelect } from './MultiSelect';
-import { SimpleDocUpload } from './SimpleDocUpload';
 import { getUserDisplayName } from '../utils/dataCleaning';
 import {
   inferLocationFromCity,
@@ -17,7 +16,7 @@ import {
 } from '../utils/locationSuggest';
 import { DEFAULT_CONTACT_COUNTRY } from '../utils/countriesAndCities';
 import { IcpScoringModal, TRAINING_SCORE_ROWS, clampIcpScore, emptyTrainingCategoryScores } from './IcpScoringModal';
-import type { Lead, AgencyDocuments } from '../types';
+import type { Lead } from '../types';
 import type { ExtractedLeadData } from '../services/ocrService';
 import { LEAD_STATUSES, AGENT_CATEGORIES, LEAD_SOURCES } from '../types';
 import { CountryInterestSelector } from './LeadDetailsModal';
@@ -102,7 +101,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
     leadSource: 'Website' as Lead['leadSource'],
     tags: [] as string[],
     accountManager: currentUser || '',
-    salesPerson: '',
+    salesPerson: currentUser || '',
     onboardingDate: '',
     potentialStudentsCount: '',
     remarks: '',
@@ -117,7 +116,6 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
   const [formAlert, setFormAlert] = useState<string | null>(null);
   const formTopRef = useRef<HTMLFormElement>(null);
   const isPrimaryMobileValid = PHONE_RE.test(formData.phone.trim());
-  const [agencyDocuments, setAgencyDocuments] = useState<AgencyDocuments>({});
   const [newTagName, setNewTagName] = useState('');
   const [tagError, setTagError] = useState('');
   const [isCreatingTag, setIsCreatingTag] = useState(false);
@@ -171,6 +169,12 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
 
     if (!formData.agencyName.trim()) errors.agencyName = 'Agency name is required.';
     if (!formData.accountManager.trim()) errors.accountManager = 'Account manager is required.';
+    const studentsRaw = formData.potentialStudentsCount.trim();
+    if (!studentsRaw) {
+      errors.potentialStudentsCount = 'Potential students count is required.';
+    } else if (!/^\d+$/.test(studentsRaw)) {
+      errors.potentialStudentsCount = 'Enter numbers only.';
+    }
 
     if (!phone) {
       errors.phone = 'Enter a 10-digit primary mobile number.';
@@ -203,10 +207,6 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
 
     setFormErrors(errors);
     return errors;
-  };
-
-  const handleDocumentUpload = (documentType: 'companyRegistration' | 'panCard' | 'gstNumber' | 'mou', document: any) => {
-    setAgencyDocuments((prev) => ({ ...prev, [documentType]: document }));
   };
 
   const handleTagsChange = (values: string[]) => {
@@ -377,8 +377,8 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         countryInterest: formData.countryInterest,
         leadSource: formData.leadSource,
         tags: formData.tags || [],
-        accountManager: formData.accountManager.trim(),
-        salesPerson: formData.salesPerson.trim() || undefined,
+        accountManager: (isAdmin ? formData.accountManager.trim() : String(currentUser || '').trim()) || formData.accountManager.trim(),
+        salesPerson: (isAdmin ? formData.salesPerson.trim() : String(currentUser || '').trim()) || undefined,
         remarks: formData.remarks.trim() || undefined,
         lostReason: isLostLeadStatus(formData.status) ? formData.lostReason.trim() || undefined : undefined,
         websiteLink: formData.websiteLink.trim() || undefined,
@@ -387,7 +387,6 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         applicants: formData.potentialStudentsCount.trim() || undefined,
         trainingDate: formData.trainingDate.trim() || undefined,
         trainingScore: formData.trainingScore ?? undefined,
-        agencyDocuments: Object.keys(agencyDocuments).length ? agencyDocuments : undefined,
         contacts: [{
           id: contactId,
           name: formData.contactName.trim() || formData.agencyName.trim(),
@@ -804,15 +803,49 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-800 mb-1">👥 Potential Students Count (One Month)</label>
-                <input
-                  type="number"
-                  value={formData.potentialStudentsCount}
-                  onChange={(e) => handleInputChange('potentialStudentsCount', e.target.value)}
-                  className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg min-h-[44px]"
-                  placeholder="25"
-                  min={0}
-                />
+                <label className="block text-sm font-bold text-slate-800 mb-1">
+                  👥 Potential Students Count (per month) <span className="text-red-600">*</span>
+                </label>
+                <div className="flex items-stretch gap-2">
+                  <button
+                    type="button"
+                    aria-label="Decrease potential students count"
+                    onClick={() => {
+                      const current = Number.parseInt(formData.potentialStudentsCount || '0', 10);
+                      const next = Number.isFinite(current) ? Math.max(0, current - 1) : 0;
+                      handleInputChange('potentialStudentsCount', String(next));
+                    }}
+                    className="min-h-[44px] min-w-[44px] rounded-lg border-2 border-slate-300 bg-white text-lg font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={formData.potentialStudentsCount}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '');
+                      handleInputChange('potentialStudentsCount', digits);
+                    }}
+                    className={`block w-full px-3 py-2 text-sm border-2 rounded-lg min-h-[44px] text-center font-semibold ${formErrors.potentialStudentsCount ? 'border-red-500' : 'border-slate-300'}`}
+                    placeholder="25"
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label="Increase potential students count"
+                    onClick={() => {
+                      const current = Number.parseInt(formData.potentialStudentsCount || '0', 10);
+                      const next = Number.isFinite(current) ? current + 1 : 1;
+                      handleInputChange('potentialStudentsCount', String(next));
+                    }}
+                    className="min-h-[44px] min-w-[44px] rounded-lg border-2 border-slate-300 bg-white text-lg font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    +
+                  </button>
+                </div>
+                <FieldMessage message={formErrors.potentialStudentsCount} />
               </div>
               <div>
                 <label className="block text-sm font-bold text-slate-800 mb-1 flex items-center gap-2">
@@ -941,12 +974,16 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
               value={formData.accountManager}
               onChange={(e) => handleInputChange('accountManager', e.target.value)}
               required
-              className={`block w-full px-3 py-2 text-sm border-2 rounded-lg bg-white min-h-[44px] ${formErrors.accountManager ? 'border-red-500' : 'border-slate-300'}`}
+              disabled={!isAdmin}
+              className={`block w-full px-3 py-2 text-sm border-2 rounded-lg min-h-[44px] ${isAdmin ? 'bg-white' : 'bg-slate-100'} ${formErrors.accountManager ? 'border-red-500' : 'border-slate-300'}`}
             >
-              <option value="">Select account manager</option>
+              {isAdmin ? <option value="">Select account manager</option> : null}
               {currentUser && <option value={currentUser}>Me ({getUserDisplayName(currentUser, availableUsers)}) ({currentUser})</option>}
-              {availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role} ({u.email})</option>)}
+              {isAdmin && availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role} ({u.email})</option>)}
             </select>
+            {!isAdmin ? (
+              <p className="mt-1 text-xs text-slate-500">Set to you. Only admin can change this.</p>
+            ) : null}
             <FieldMessage message={formErrors.accountManager} />
           </div>
           <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">
@@ -954,35 +991,28 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
             <select
               value={formData.salesPerson}
               onChange={(e) => handleInputChange('salesPerson', e.target.value)}
-              className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-white min-h-[44px]"
+              disabled={!isAdmin}
+              className={`block w-full px-3 py-2 text-sm border-2 rounded-lg min-h-[44px] ${isAdmin ? 'bg-white border-slate-300' : 'bg-slate-100 border-slate-300'}`}
             >
-              <option value="">Select (Optional)</option>
+              {isAdmin ? <option value="">Select (Optional)</option> : null}
               {currentUser && <option value={currentUser}>Me ({getUserDisplayName(currentUser, availableUsers)}) ({currentUser})</option>}
-              {availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role} ({u.email})</option>)}
+              {isAdmin && availableUsers.map((u) => <option key={u.id} value={u.email}>{u.name} - {u.role} ({u.email})</option>)}
             </select>
+            {!isAdmin ? (
+              <p className="mt-1 text-xs text-slate-500">Set to you. Only admin can change this.</p>
+            ) : null}
           </div>
           <div className="bg-white p-3 rounded-lg shadow-sm border border-blue-200">
             <label className="block text-sm font-bold text-slate-800 mb-1">✍️ Lead Created By</label>
             <input
               type="text"
-              value={currentUser ? getUserDisplayName(currentUser) : ''}
+              value={currentUser ? `Me (${getUserDisplayName(currentUser, availableUsers)})` : ''}
               disabled
               className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg bg-slate-100 min-h-[44px]"
             />
           </div>
         </div>
 
-        {/* Agency Documents & MOU */}
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-blue-200">
-          <h3 className="text-lg font-bold text-slate-800 mb-3">📄 Agency Documents & MOU (Optional)</h3>
-          <p className="text-sm text-slate-600 mb-4">Upload now or add later when editing the lead.</p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <SimpleDocUpload leadId="new-lead" documentType="companyRegistration" documentLabel="Company Registration Proof" currentDocument={agencyDocuments.companyRegistration} onUploadComplete={(doc) => handleDocumentUpload('companyRegistration', doc)} currentUser={currentUser ?? ''} />
-            <SimpleDocUpload leadId="new-lead" documentType="panCard" documentLabel="PAN CARD" currentDocument={agencyDocuments.panCard} onUploadComplete={(doc) => handleDocumentUpload('panCard', doc)} currentUser={currentUser ?? ''} />
-            <SimpleDocUpload leadId="new-lead" documentType="gstNumber" documentLabel="GST NUMBER" currentDocument={agencyDocuments.gstNumber} onUploadComplete={(doc) => handleDocumentUpload('gstNumber', doc)} currentUser={currentUser ?? ''} />
-            <SimpleDocUpload leadId="new-lead" documentType="mou" documentLabel="MOU" currentDocument={agencyDocuments.mou} onUploadComplete={(doc) => handleDocumentUpload('mou', doc)} currentUser={currentUser ?? ''} />
-          </div>
-        </div>
       </form>
     </Modal>
     

@@ -589,6 +589,7 @@ async function ensureCallLogColumns() {
     if (!cols.has('recording_url')) alters.push('ADD COLUMN recording_url TEXT NULL');
     if (!cols.has('session_id')) alters.push('ADD COLUMN session_id VARCHAR(160) NULL');
     if (!cols.has('keep_recording')) alters.push('ADD COLUMN keep_recording TINYINT NOT NULL DEFAULT 0');
+    if (!cols.has('connected_duration')) alters.push('ADD COLUMN connected_duration INT NULL DEFAULT 0');
     if (alters.length) {
       await db.query(`ALTER TABLE \`${raw}\` ${alters.join(', ')}`);
       invalidateColumns(raw);
@@ -625,6 +626,7 @@ async function repairZeroDurations() {
       }, {});
       await callLogsService.updateCallLog(row.call_log_id, {
         duration: seconds > 0 ? seconds : undefined,
+        connectedDuration: Number(row.connected_duration || 0) || undefined,
         outcome: reason && reason !== 'no-ring' ? reason : undefined,
         recordingUrl: row.recording_url || undefined,
       });
@@ -775,6 +777,7 @@ function reportedDuration(event, row = {}) {
 
 async function writeCompletedCallLog(row, event) {
   const talkSeconds = reportedDuration(event, row);
+  const connectedSeconds = Number(event.connectedDuration || row.connected_duration || 0) || 0;
   const direction = event.direction || row.direction || 'CALL';
   const reason = event.callReason || callReason(event, row);
   const reasonLabel = {
@@ -804,6 +807,7 @@ async function writeCompletedCallLog(row, event) {
     if (provisional) return row.call_log_id;
     await callLogsService.updateCallLog(row.call_log_id, {
       duration: talkSeconds > 0 ? talkSeconds : undefined,
+      connectedDuration: connectedSeconds > 0 ? connectedSeconds : undefined,
       outcome: reason && reason !== 'no-ring' ? reason : undefined,
       notes,
       recordingUrl: event.recordingUrl || undefined,
@@ -819,6 +823,7 @@ async function writeCompletedCallLog(row, event) {
     callType: (event.leadId || row.lead_id) ? 'lead' : 'non-lead',
     timestamp: event.startedAt || row.started_at || new Date().toISOString(),
     duration: talkSeconds,
+    connectedDuration: connectedSeconds,
     notes,
     outcome: reason,
     userId: event.userEmail || row.user_email || event.agentEmail || '',

@@ -264,7 +264,9 @@ export interface CallLog {
   contactName?: string;
   callType: 'lead' | 'non-lead';
   timestamp: string; // ISO string when call was initiated
-  duration: number; // Duration in seconds
+  duration: number; // Total / call duration in seconds (Kommuno Total Duration)
+  /** Talk time only — Kommuno Connected Duration, in seconds. */
+  connectedDuration?: number;
   notes?: string;
   outcome?: 'answered' | 'no-answer' | 'no-ring' | 'agent-no-answer' | 'customer-no-answer' | 'busy' | 'voicemail' | 'failed' | 'other';
   userId: string;

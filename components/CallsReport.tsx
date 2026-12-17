@@ -84,6 +84,11 @@ export const CallsReport: React.FC<CallsReportProps> = ({
     callType: row.call_type ?? row.callType ?? 'non-lead',
     timestamp: row.timestamp ?? row.created_at ?? new Date().toISOString(),
     duration: typeof row.duration === 'number' ? row.duration : Number(row.duration) || 0,
+    connectedDuration: typeof row.connected_duration === 'number'
+      ? row.connected_duration
+      : typeof row.connectedDuration === 'number'
+        ? row.connectedDuration
+        : Number(row.connected_duration ?? row.connectedDuration) || 0,
     notes: row.notes ?? '',
     outcome: row.outcome ?? 'other',
     userId: row.user_id ?? row.userId ?? '',
@@ -165,12 +170,9 @@ export const CallsReport: React.FC<CallsReportProps> = ({
     totalCalls: filteredCalls.length,
     leadCalls: filteredCalls.filter(c => c.callType === 'lead').length,
     nonLeadCalls: filteredCalls.filter(c => c.callType === 'non-lead').length,
-    // 🟢 SAFE FIX: Duration is guaranteed number from loadData
     totalDuration: filteredCalls.reduce((sum, c) => sum + c.duration, 0),
+    totalConnectedDuration: filteredCalls.reduce((sum, c) => sum + (Number(c.connectedDuration) || 0), 0),
     answeredCalls: filteredCalls.filter(c => resolveCallStatus(c.outcome, c.notes).key === 'answered').length,
-    avgDuration: filteredCalls.length > 0 
-      ? filteredCalls.reduce((sum, c) => sum + c.duration, 0) / filteredCalls.length 
-      : 0
   };
 
   const formatDuration = (seconds: number) => {
@@ -285,18 +287,18 @@ export const CallsReport: React.FC<CallsReportProps> = ({
         </div>
         
         <div className="bg-gradient-to-br from-purple-500 to-purple-600 text-white p-4 rounded-lg shadow-lg">
-          <div className="text-sm font-semibold opacity-90">Total Duration</div>
+          <div className="text-sm font-semibold opacity-90">Call Duration</div>
           <div className="text-3xl font-bold mt-1">{formatDuration(stats.totalDuration)}</div>
         </div>
         
         <div className="bg-gradient-to-br from-indigo-500 to-indigo-600 text-white p-4 rounded-lg shadow-lg">
-          <div className="text-sm font-semibold opacity-90">Connected</div>
-          <div className="text-3xl font-bold mt-1">{stats.answeredCalls}</div>
+          <div className="text-sm font-semibold opacity-90">Connected Duration</div>
+          <div className="text-3xl font-bold mt-1">{formatDuration(stats.totalConnectedDuration)}</div>
         </div>
         
         <div className="bg-gradient-to-br from-teal-500 to-teal-600 text-white p-4 rounded-lg shadow-lg">
-          <div className="text-sm font-semibold opacity-90">Avg Duration</div>
-          <div className="text-3xl font-bold mt-1">{formatDuration(Math.round(stats.avgDuration))}</div>
+          <div className="text-sm font-semibold opacity-90">Connected Calls</div>
+          <div className="text-3xl font-bold mt-1">{stats.answeredCalls}</div>
         </div>
       </div>
 
@@ -419,6 +421,16 @@ export const CallsReport: React.FC<CallsReportProps> = ({
 
       {/* Call Logs Table */}
       <div className="bg-white rounded-lg shadow-sm border border-slate-300 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+          <div>
+            <span className="font-semibold text-slate-600">Total call duration: </span>
+            <span className="font-bold text-slate-900">{formatDuration(stats.totalDuration)}</span>
+          </div>
+          <div>
+            <span className="font-semibold text-slate-600">Total connected duration: </span>
+            <span className="font-bold text-slate-900">{formatDuration(stats.totalConnectedDuration)}</span>
+          </div>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-gradient-to-r from-indigo-600 to-blue-600 text-white">
@@ -427,7 +439,8 @@ export const CallsReport: React.FC<CallsReportProps> = ({
                 <th className="px-4 py-3 text-left text-sm font-bold">Phone Number</th>
                 <th className="px-4 py-3 text-left text-sm font-bold">Type</th>
                 <th className="px-4 py-3 text-left text-sm font-bold">Lead/Contact</th>
-                <th className="px-4 py-3 text-left text-sm font-bold">Duration</th>
+                <th className="px-4 py-3 text-left text-sm font-bold">Call Duration</th>
+                <th className="px-4 py-3 text-left text-sm font-bold">Connected Duration</th>
                 <th className="px-4 py-3 text-left text-sm font-bold">Status</th>
                 <th className="px-4 py-3 text-left text-sm font-bold">User</th>
                 <th className="px-4 py-3 text-left text-sm font-bold">Notes</th>
@@ -436,7 +449,7 @@ export const CallsReport: React.FC<CallsReportProps> = ({
             <tbody className="divide-y divide-slate-200">
               {filteredCalls.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                     No call logs found. Calls will appear here after you make them through the app.
                   </td>
                 </tr>
@@ -482,6 +495,9 @@ export const CallsReport: React.FC<CallsReportProps> = ({
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-slate-900">
                       {formatDuration(call.duration)}
+                    </td>
+                    <td className="px-4 py-3 text-sm font-semibold text-slate-900">
+                      {formatDuration(Number(call.connectedDuration) || 0)}
                     </td>
                     <td className="px-4 py-3 text-sm">
                       {status.key === 'no-ring' && kommunoStatus && !kommunoStatus.apiOk ? (

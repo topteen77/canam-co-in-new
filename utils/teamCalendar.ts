@@ -13,8 +13,9 @@ export function activeTeamMembers(users: TeamUser[] | null | undefined): TeamUse
   return (Array.isArray(users) ? users : []).filter((user) => {
     const email = String(user.email || '').trim();
     if (!email) return false;
-    const status = String(user.status || 'active').trim().toLowerCase();
+    const status = String(user.status || '').trim().toLowerCase();
     if (status && status !== 'active' && status !== 'approved') return false;
+    if (/\binactive\b/i.test(String(user.name || ''))) return false;
     if (/pending/i.test(String(user.role || ''))) return false;
     return true;
   });

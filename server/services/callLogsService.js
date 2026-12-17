@@ -12,6 +12,7 @@ function normalizeCallLogRow(row) {
     call_type: row.call_type ?? row.callType,
     timestamp: row.timestamp,
     duration: row.duration,
+    connected_duration: row.connected_duration ?? row.connectedDuration ?? 0,
     notes: row.notes,
     outcome: row.outcome,
     user_id: row.user_id ?? row.userId,
@@ -29,14 +30,38 @@ export const getAllCallLogs = async (opts = {}) => {
     const table = await resolveTableNameOrFallback(['call_logs', 'CallLogs'], 'call_logs');
     const cols = await getColumns(table);
     const orderCol = cols.has('created_at') ? 'created_at' : (cols.has('createdAt') ? 'createdAt' : 'created_at');
-    let sql = `SELECT * FROM ${table} ORDER BY \`${orderCol}\` DESC`;
+    const hasConnected = cols.has('connected_duration');
     const params = [];
+    // Prefer stored connected_duration; fall back to Kommuno session values for older rows.
+    let sql = hasConnected
+      ? `SELECT c.*, COALESCE(NULLIF(c.connected_duration, 0), k.connected_duration, 0) AS connected_duration
+         FROM ${table} c
+         LEFT JOIN kommuno_calls k ON k.call_log_id = c.id
+         ORDER BY c.\`${orderCol}\` DESC`
+      : `SELECT c.*, COALESCE(k.connected_duration, 0) AS connected_duration
+         FROM ${table} c
+         LEFT JOIN kommuno_calls k ON k.call_log_id = c.id
+         ORDER BY c.\`${orderCol}\` DESC`;
     if (opts.limit) {
       sql += ' LIMIT ?';
       params.push(opts.limit);
     }
-    const [rows] = params.length ? await db.query(sql, params) : await db.query(sql);
-    return (rows || []).map(normalizeCallLogRow);
+    try {
+      const [rows] = params.length ? await db.query(sql, params) : await db.query(sql);
+      return (rows || []).map(normalizeCallLogRow);
+    } catch (joinError) {
+      // Older DBs without kommuno_calls still return call logs.
+      let fallback = `SELECT * FROM ${table} ORDER BY \`${orderCol}\` DESC`;
+      const fallbackParams = [];
+      if (opts.limit) {
+        fallback += ' LIMIT ?';
+        fallbackParams.push(opts.limit);
+      }
+      const [rows] = fallbackParams.length
+        ? await db.query(fallback, fallbackParams)
+        : await db.query(fallback);
+      return (rows || []).map(normalizeCallLogRow);
+    }
   } catch (error) {
     console.error('❌ Error getting call logs:', error.message);
     return [];
@@ -86,6 +111,7 @@ export const addCallLog = async (data) => {
       [pick('call_type', 'callType'), data.callType ?? 'lead'],
       [pick('timestamp', 'createdAt'), data.timestamp ?? null],
       [pick('duration', 'duration'), data.duration ?? 0],
+      [cols.has('connected_duration') ? 'connected_duration' : null, data.connectedDuration ?? 0],
       [pick('notes', 'notes'), data.notes ?? ''],
       [pick('outcome', 'outcome'), data.outcome ?? 'answered'],
       [pick('user_id', 'userId'), data.userId ?? data.userEmail ?? null],
@@ -122,6 +148,7 @@ export const updateCallLog = async (id, data) => {
       values.push(value);
     };
     add('duration', data.duration);
+    add('connected_duration', data.connectedDuration);
     add('outcome', data.outcome);
     add('notes', data.notes);
     add('recording_url', data.recordingUrl);
