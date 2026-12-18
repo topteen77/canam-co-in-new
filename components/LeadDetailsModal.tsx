@@ -244,6 +244,16 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
   const [followUpsPerPage, setFollowUpsPerPage] = useState(5);
   
   const highlightedFollowUpRef = useRef<HTMLDivElement>(null);
+  const remarksTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Grow Remarks textarea to fit its content (no cramped scroll box).
+  useEffect(() => {
+    if (!isEditing) return;
+    const el = remarksTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 160)}px`;
+  }, [isEditing, editData.remarks, lead?.remarks, isOpen]);
 
   useEffect(() => {
     if (!isAdmin || !isOpen || !lead?.id) return undefined;
@@ -1363,14 +1373,15 @@ export const LeadDetailsModal: React.FC<LeadDetailsModalProps> = ({
                   <label className="block text-sm font-bold text-slate-800 mb-1">📝 Remarks</label>
                   {isEditing ? (
                     <textarea
+                      ref={remarksTextareaRef}
                       value={editData.remarks || lead.remarks || ''}
                       onChange={(e) => setEditData(prev => ({ ...prev, remarks: e.target.value }))}
-                      rows={3}
-                      className="block w-full px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800 placeholder-slate-400"
+                      rows={8}
+                      className="block w-full min-h-[160px] px-3 py-2 text-sm border-2 border-slate-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 bg-white text-slate-800 placeholder-slate-400 resize-y overflow-hidden"
                       placeholder="Additional notes, comments, or special requirements..."
                     />
                   ) : (
-                    <div className="text-sm text-slate-900 bg-slate-50 p-2 rounded-lg border min-h-[60px]">
+                    <div className="text-sm text-slate-900 bg-slate-50 p-3 rounded-lg border min-h-[160px]">
                       {lead.remarks && lead.remarks.trim() ? (
                         <div className="whitespace-pre-wrap">{lead.remarks}</div>
                       ) : (

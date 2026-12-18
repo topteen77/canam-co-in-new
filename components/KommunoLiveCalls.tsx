@@ -23,6 +23,7 @@ interface LiveCall {
 
 interface KommunoLiveCallsProps {
   userEmail: string;
+  /** Opens the lead details modal (follow-ups tab) so the user can add call notes. */
   onOpenLead?: (leadId: string) => void;
 }
 
@@ -61,14 +62,14 @@ export default function KommunoLiveCalls({ userEmail, onOpenLead }: KommunoLiveC
   if (!visible.length) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-[90] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+    <div className="fixed bottom-4 right-4 z-[110] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 pointer-events-none">
       {visible.map((call) => {
         const incoming = call.direction === 'INCOMING';
         const ended = call.status === 'completed' || call.status === 'missed';
         const dialing = !incoming && (call.status === 'initiated' || call.status === 'ringing');
         const headline = ended && call.reason ? callStatusLabel(call.reason) : (STATUS_LABEL[call.status || ''] || call.status);
         return (
-          <div key={call.sessionId} className="rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+          <div key={call.sessionId} className="pointer-events-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2">
                 {dialing && (
@@ -109,8 +110,12 @@ export default function KommunoLiveCalls({ userEmail, onOpenLead }: KommunoLiveC
               {call.leadId && onOpenLead && (
                 <button
                   type="button"
-                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white"
-                  onClick={() => onOpenLead(call.leadId!)}
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpenLead(call.leadId!);
+                  }}
                 >
                   Open lead
                 </button>

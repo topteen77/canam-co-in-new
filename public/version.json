@@ -1,7 +1,7 @@
 {
-  "version": "2.2.6",
-  "buildTime": "2026-12-11T07:51:34.792Z",
-  "buildNumber": "20261211075134",
+  "version": "2.2.7",
+  "buildTime": "2026-12-18T04:59:31.152Z",
+  "buildNumber": "20261218045931",
   "features": [
     "Auto-update system",
     "Mobile cache button",

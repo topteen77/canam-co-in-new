@@ -12,12 +12,12 @@ export type CallStatusKey =
 const STATUS_LABEL: Record<CallStatusKey, string> = {
   answered: 'Connected',
   'not-connected': 'Not connected',
-  'agent-no-answer': 'Agent did not pick up',
+  'agent-no-answer': "CRM User didn't pick up",
   'customer-no-answer': 'Customer did not pick up',
-  busy: 'Busy',
-  voicemail: 'Voicemail',
+  busy: 'Customer phone Busy',
+  voicemail: 'Customer phone on Voicemail',
   failed: 'Call failed',
-  cancelled: 'Cancelled',
+  cancelled: 'Call Cancelled',
   'no-ring': '',
 };
 
@@ -57,7 +57,7 @@ export function resolveCallStatus(outcome?: string | null, notes?: string | null
   if (code === 'answered' || connected || /reason:\s*answered|reason:\s*connected/.test(text)) {
     return { key: 'answered', label: STATUS_LABEL.answered };
   }
-  if (code === 'agent-no-answer' || /agent did not pick|agent.{0,20}not answer/.test(text)) {
+  if (code === 'agent-no-answer' || /crm user didn.?t pick|agent did not pick|agent.{0,20}not answer/.test(text)) {
     return { key: 'agent-no-answer', label: STATUS_LABEL['agent-no-answer'] };
   }
   if (code === 'customer-no-answer' || /customer did not pick|customer.{0,20}not answer/.test(text)) {

@@ -18,9 +18,15 @@ export function useSessionGuard(currentUser: string | null, onRemoteLogout: (rea
           onRemoteLogout('This account was signed out from another device or by an admin.');
         }
       } catch (err: any) {
-        const code = err?.response?.data?.error;
+        // Only end the CRM session for an explicit revoke / unauthorized session.
+        // Do not treat unrelated 403s (or transient proxy errors) as logout.
+        const code = String(err?.response?.data?.error || '');
         const status = err?.response?.status;
-        if (!cancelled && (code === 'SESSION_REVOKED' || status === 401 || status === 403)) {
+        const revoked =
+          code === 'SESSION_REVOKED' ||
+          (status === 401 && (code === 'SESSION_REVOKED' || code === 'Unauthorized' || !code)) ||
+          (status === 403 && code === 'Invalid token');
+        if (!cancelled && revoked) {
           onRemoteLogout('This account was signed out from another device or by an admin.');
         }
       }

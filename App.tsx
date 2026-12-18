@@ -18,7 +18,7 @@ import apiClient from './services/apiClient';
 import { restoreAuth, logout as authLogout, getStoredUser, consumePendingLastLogin, syncLoginGps, type ActiveSessionInfo } from './services/authService';
 import { getUserDisplayName as utilGetUserDisplayName } from './utils/dataCleaning';
 import { canMutateLead } from './utils/leadPermissions';
-import { parseLeadFocus } from './utils/leadFocus';
+import { LEAD_FOCUS, parseLeadFocus } from './utils/leadFocus';
 import { appendLeadFollowUp, mergeLeadFields, sameLeadId } from './utils/leadState';
 import { getAssignedLeads } from './utils/leadVisibility';
 import {
@@ -469,15 +469,44 @@ const App: React.FC = () => {
     setIsLeadDetailsModalOpen(true);
   };
 
-  const handleNavigateToLead = (leadId: string, followUpId?: string) => {
-      const lead = leads.find(l => l.id === leadId);
-      if(lead) handleViewLead(lead, followUpId);
-  };
-
   const applyLeadUpdate = useCallback((id: string, updater: (lead: Lead) => Lead) => {
       setLeads(prev => prev.map(l => sameLeadId(l.id, id) ? updater(l) : l));
       setSelectedLead(prev => (prev && sameLeadId(prev.id, id) ? updater(prev) : prev));
   }, []);
+
+  const upsertLeadLocally = useCallback((lead: Lead) => {
+      setLeads((prev) => {
+        const idx = prev.findIndex((l) => sameLeadId(l.id, lead.id));
+        if (idx < 0) return [lead, ...prev];
+        const next = prev.slice();
+        next[idx] = lead;
+        return next;
+      });
+  }, []);
+
+  const handleNavigateToLead = useCallback((leadId: string, followUpId?: string) => {
+      const id = String(leadId || '').trim();
+      if (!id) return;
+      const local = leads.find((l) => sameLeadId(l.id, id));
+      if (local) {
+        handleViewLead(local, followUpId);
+        return;
+      }
+      // Live-call Open lead can fire while the list is filtered; fetch then open.
+      // Never clear auth on a failed lead fetch — only open when we have a lead.
+      void getLeadById(id)
+        .then((fetched) => {
+          if (!fetched) {
+            alert('Could not open this lead. It may have been removed or is not loaded yet.');
+            return;
+          }
+          upsertLeadLocally(fetched);
+          handleViewLead(fetched, followUpId);
+        })
+        .catch(() => {
+          alert('Could not open this lead. Please try again.');
+        });
+  }, [leads, upsertLeadLocally]);
 
   const refreshLeadInBackground = useCallback((id: string) => {
       void getLeadById(id).then((updated) => {
@@ -1439,7 +1468,10 @@ const App: React.FC = () => {
         {lastLoginInfo && (
           <LastLoginPopup info={lastLoginInfo} onClose={() => setLastLoginInfo(null)} />
         )}
-        <KommunoLiveCalls userEmail={currentUser} onOpenLead={handleNavigateToLead} />
+        <KommunoLiveCalls
+          userEmail={currentUser}
+          onOpenLead={(leadId) => handleNavigateToLead(leadId, LEAD_FOCUS.FOLLOWUPS)}
+        />
         {renderTimeoutModal()}
       </div>
     </SubdomainRouter>

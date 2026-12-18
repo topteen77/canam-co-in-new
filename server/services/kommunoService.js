@@ -783,16 +783,16 @@ async function writeCompletedCallLog(row, event) {
   const reasonLabel = {
     answered: 'Connected',
     'no-ring': 'No ringing',
-    'agent-no-answer': 'Agent did not pick up',
+    'agent-no-answer': "CRM User didn't pick up",
     'customer-no-answer': 'Customer did not pick up',
-    busy: 'Busy',
-    voicemail: 'Voicemail',
+    busy: 'Customer phone Busy',
+    voicemail: 'Customer phone on Voicemail',
     failed: 'Call failed',
     'no-answer': 'Not answered',
     'not-connected': 'Not connected',
     'not-patched': 'Not patched',
     abandoned: 'Abandoned',
-    cancelled: 'Cancelled',
+    cancelled: 'Call Cancelled',
   }[reason] || '';
   const notes = [
     `Kommuno ${direction}`,

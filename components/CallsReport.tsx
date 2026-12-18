@@ -380,12 +380,12 @@ export const CallsReport: React.FC<CallsReportProps> = ({
               <option value="all">All statuses</option>
               <option value="answered">Connected</option>
               <option value="not-connected">Not connected</option>
-              <option value="agent-no-answer">Agent did not pick up</option>
+              <option value="agent-no-answer">CRM User didn't pick up</option>
               <option value="customer-no-answer">Customer did not pick up</option>
-              <option value="busy">Busy</option>
-              <option value="voicemail">Voicemail</option>
+              <option value="busy">Customer phone Busy</option>
+              <option value="voicemail">Customer phone on Voicemail</option>
               <option value="failed">Call failed</option>
-              <option value="cancelled">Cancelled</option>
+              <option value="cancelled">Call Cancelled</option>
             </select>
           </div>
         </div>
